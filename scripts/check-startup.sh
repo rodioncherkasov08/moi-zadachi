@@ -41,3 +41,18 @@ for attempt in 1 2; do
   echo "Launch $attempt OK"
 done
 adb exec-out screencap -p > richday-home.png
+
+# Locate the theme control by its accessibility label, independent of screen size.
+read -r x y < <(python3 - <<'PY'
+import re
+import xml.etree.ElementTree as ET
+
+button = ET.parse("window.xml").find(".//node[@content-desc='Сменить тему']")
+left, top, right, bottom = map(int, re.findall(r"\d+", button.get("bounds")))
+print((left + right) // 2, (top + bottom) // 2)
+PY
+)
+adb shell input tap "$x" "$y"
+sleep 2
+adb shell pidof "$app"
+adb exec-out screencap -p > richday-home-light.png

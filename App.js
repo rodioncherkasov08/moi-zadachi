@@ -14,6 +14,7 @@ import {
   Modal,
   StatusBar,
 } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Notifications from "expo-notifications";
 Notifications.setNotificationHandler({
@@ -83,17 +84,19 @@ export default function App() {
     [filter, setFilter] = useState("all");
   const p = dark
     ? {
-        bg: "#10151B",
-        panel: "#1C232C",
-        panel2: "#2B3541",
+        background: ["#382B50", "#1C1D33", "#142830", "#302039"],
+        progressPanel: ["#312B46", "#222639", "#1D3038"],
+        panel: "#202335",
+        panel2: "#32344C",
         text: "#F4F7FF",
         muted: "#AFBBCB",
-        border: "#303B47",
+        border: "#41435B",
         accent: "#FFC65A",
         input: "#0E1525",
       }
     : {
-        bg: "#F5F7FC",
+        background: ["#E8E1F7", "#F2F3FC", "#E1F2F1", "#F3E6F0"],
+        progressPanel: ["#F7F2FF", "#FFFFFF", "#F0FBFA"],
         panel: "#FFF",
         panel2: "#E9EDF8",
         text: "#172033",
@@ -359,9 +362,17 @@ export default function App() {
     rep = (id) => REPS.find((x) => x[0] === id)?.[1] || id;
   return (
     <SafeAreaView style={s.safe}>
+      <LinearGradient
+        pointerEvents="none"
+        style={StyleSheet.absoluteFill}
+        colors={p.background}
+        locations={[0, 0.35, 0.66, 1]}
+        start={{ x: 0.05, y: 0 }}
+        end={{ x: 0.95, y: 1 }}
+      />
       <StatusBar
         barStyle={dark ? "light-content" : "dark-content"}
-        backgroundColor={p.bg}
+        backgroundColor={p.background[0]}
       />
       <View style={s.header}>
         <View>
@@ -493,7 +504,12 @@ export default function App() {
             })}
           </View>
         )}
-        <View style={s.hero}>
+        <LinearGradient
+          style={s.hero}
+          colors={p.progressPanel}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0.8 }}
+        >
           <View style={s.row}>
             <Text style={s.dateText}>
               {selected.toLocaleDateString("ru-RU", {
@@ -537,7 +553,7 @@ export default function App() {
               </Text>
             </TouchableOpacity>
           )}
-        </View>
+        </LinearGradient>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -801,7 +817,7 @@ function styles(p) {
   return StyleSheet.create({
     safe: {
       flex: 1,
-      backgroundColor: p.bg,
+      backgroundColor: p.background[0],
       paddingTop: Platform.OS === "android" ? 8 : 0,
     },
     header: {
@@ -918,7 +934,6 @@ function styles(p) {
       marginHorizontal: 18,
       padding: 18,
       borderRadius: 22,
-      backgroundColor: p.panel,
       marginBottom: 16,
       borderWidth: 1,
       borderColor: p.border,
