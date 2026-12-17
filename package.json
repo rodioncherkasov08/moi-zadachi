@@ -1,6 +1,6 @@
 {
   "name": "moi-zadachi-v2",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
   "main": "node_modules/expo/AppEntry.js",
   "scripts": {
@@ -17,6 +17,7 @@
     "react-native": "0.79.2"
   },
   "devDependencies": {
-    "@babel/core": "^7.25.2"
+    "@babel/core": "^7.25.2",
+    "prettier": "^3.10.3"
   }
 }

@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "Мои задачи",
+    "name": "Рич Дэй",
     "slug": "moi-zadachi-v2",
-    "version": "2.0.0",
+    "version": "3.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
@@ -11,13 +11,13 @@
         "expo-notifications",
         {
           "defaultChannel": "task-reminders",
-          "color": "#9B8CFF"
+          "color": "#FFC65A"
         }
       ]
     ],
     "android": {
       "package": "com.rodion.moi_zadachi",
-      "versionCode": 2
+      "versionCode": 3
     },
     "ios": {
       "bundleIdentifier": "com.rodion.moi_zadachi"
