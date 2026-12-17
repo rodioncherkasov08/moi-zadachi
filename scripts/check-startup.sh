@@ -57,18 +57,27 @@ sleep 2
 adb shell pidof "$app"
 adb exec-out screencap -p > richday-home-light.png
 
-# Open the account panel without authenticating a real user.
+# Exercise guest entry with no authentication, then check local persistence.
 read -r x y < <(python3 - <<'PY'
 import re
 import xml.etree.ElementTree as ET
-button = ET.parse("window.xml").find(".//node[@content-desc='Аккаунт']")
-left, top, right, bottom = map(int, re.findall(r"\d+", button.get("bounds")))
+field = ET.parse("window.xml").find(".//node[@class='android.widget.EditText']")
+left, top, right, bottom = map(int, re.findall(r"\d+", field.get("bounds")))
 print((left + right) // 2, (top + bottom) // 2)
 PY
 )
 adb shell input tap "$x" "$y"
 sleep 2
+adb shell input text 'Walk%s18:30'
+sleep 1
+adb shell input keyevent KEYCODE_ENTER
+sleep 3
+adb shell am force-stop "$app"
+adb shell am start -W -n "$app/.MainActivity"
+sleep 6
 adb shell uiautomator dump /sdcard/window.xml
 adb shell cat /sdcard/window.xml > window.xml
-grep -q 'Вход в Richday' window.xml
-adb exec-out screencap -p > richday-home-account.png
+grep -q 'Walk' window.xml
+grep -q '18:30' window.xml
+echo "Guest quick entry persisted after restart"
+adb exec-out screencap -p > richday-home-guest.png

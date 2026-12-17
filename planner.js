@@ -26,4 +26,38 @@ function summary(tasks, date) {
     next: pending[0],
   };
 }
-module.exports = { occurs, summary };
+
+function formatTimeInput(value) {
+  const digits = value.replace(/\D/g, "").slice(0, 4);
+  return digits.length <= 2
+    ? digits
+    : digits.slice(0, 2) + ":" + digits.slice(2);
+}
+function suggestedTime(isToday, now = new Date()) {
+  if (!isToday) return "09:00";
+  const fromMidnight = now.getHours() * 60 + now.getMinutes();
+  const slot = Math.min(1439, 15 * (Math.floor(fromMidnight / 15) + 1));
+  return (
+    String(Math.floor(slot / 60)).padStart(2, "0") +
+    ":" +
+    String(slot % 60).padStart(2, "0")
+  );
+}
+function quickEntry(input, fallback) {
+  const text = input.trim();
+  if (!text) return null;
+  const match = /^(.+?)\s+(?:в\s+)?(\d{1,2}):(\d{2})$/i.exec(text);
+  if (!match) return { title: text, time: fallback };
+  if (+match[2] > 23 || +match[3] > 59) return null;
+  return {
+    title: match[1].trim(),
+    time: match[2].padStart(2, "0") + ":" + match[3],
+  };
+}
+module.exports = {
+  occurs,
+  summary,
+  formatTimeInput,
+  suggestedTime,
+  quickEntry,
+};

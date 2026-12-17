@@ -1,6 +1,7 @@
+import QuickAdd from "./QuickAdd";
+import { formatTimeInput, suggestedTime, occurs, summary } from "./planner";
 import { useAccount } from "./useAccount";
 import AccountPanel from "./AccountPanel";
-import { occurs, summary } from "./planner";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   SafeAreaView,
@@ -153,6 +154,9 @@ export default function App() {
   }, [dark, loaded]);
   const dow = new Date(date + "T12:00:00").getDay();
   const stats = summary(tasks, date);
+  useEffect(() => {
+    if (!stats.total) setFilter("all");
+  }, [stats.total]);
   const ranks = { urgent: 0, high: 1, normal: 2, low: 3 };
   const shown = tasks
     .filter(
@@ -292,7 +296,7 @@ export default function App() {
     if (!loaded) return Alert.alert("Хранилище задач пока недоступно");
     setEdit(null);
     setTitle("");
-    setTime("09:00");
+    setTime(suggestedTime(date === today()));
     setRepeat("once");
     setMins("30");
     setReminder(true);
@@ -358,7 +362,11 @@ export default function App() {
       ),
     );
     if (!was && (t.untilDone || t.repeat === "once")) await cancel(t.id);
-    else if (was) await schedule(t);
+    else if (was && (t.untilDone || t.repeat === "once"))
+      await schedule({
+        ...t,
+        doneDates: t.doneDates.filter((d) => d !== date),
+      });
   }
   function remove(t) {
     Alert.alert("Удалить задачу?", t.title, [
@@ -612,27 +620,43 @@ export default function App() {
                 </TouchableOpacity>
               )}
             </LinearGradient>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={s.filters}
-            >
-              {[["all", "Все"], ...PRIS.map((x) => [x[0], x[1]])].map(
-                ([v, l]) => (
-                  <TouchableOpacity
-                    key={v}
-                    onPress={() => setFilter(v)}
-                    style={[s.filter, filter === v && s.filterOn]}
-                  >
-                    <Text
-                      style={[s.filterText, filter === v && s.filterTextOn]}
+            {screen === "tasks" && (
+              <QuickAdd
+                key={date + (account.state.tag || "guest")}
+                date={date}
+                isToday={date === today()}
+                disabled={!loaded || account.busy}
+                p={p}
+                s={s}
+                onAdd={(task) => {
+                  setTasks((a) => [...a, task]);
+                  setFilter("all");
+                }}
+              />
+            )}
+            {stats.total > 0 && (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={s.filters}
+              >
+                {[["all", "Все"], ...PRIS.map((x) => [x[0], x[1]])].map(
+                  ([v, l]) => (
+                    <TouchableOpacity
+                      key={v}
+                      onPress={() => setFilter(v)}
+                      style={[s.filter, filter === v && s.filterOn]}
                     >
-                      {l}
-                    </Text>
-                  </TouchableOpacity>
-                ),
-              )}
-            </ScrollView>
+                      <Text
+                        style={[s.filterText, filter === v && s.filterTextOn]}
+                      >
+                        {l}
+                      </Text>
+                    </TouchableOpacity>
+                  ),
+                )}
+              </ScrollView>
+            )}
             <View style={s.list}>
               {!shown.length ? (
                 <View style={s.empty}>
@@ -644,7 +668,7 @@ export default function App() {
                   </Text>
                   <Text style={s.emptyText}>
                     {filter === "all"
-                      ? "Запланируй первое дело на этот день."
+                      ? "Укажи время в конце названия или настрой напоминание."
                       : "Выбери другой приоритет или покажи все задачи."}
                   </Text>
                   <TouchableOpacity
@@ -654,7 +678,7 @@ export default function App() {
                     style={s.primary}
                   >
                     <Text style={s.primaryText}>
-                      {filter === "all" ? "＋ Новая задача" : "Все задачи"}
+                      {filter === "all" ? "Задача с настройками" : "Все задачи"}
                     </Text>
                   </TouchableOpacity>
                 </View>
@@ -721,7 +745,7 @@ export default function App() {
               <Text style={s.footer} onPress={() => setScreen("account")}>
                 {account.state.tag
                   ? account.status
-                  : "Задачи на устройстве · Войти в аккаунт"}
+                  : "Задачи сохраняются на устройстве"}
               </Text>
             </View>
           </>
@@ -755,8 +779,9 @@ export default function App() {
               <Text style={s.field}>ВРЕМЯ (ЧЧ:ММ)</Text>
               <TextInput
                 value={time}
-                onChangeText={setTime}
-                keyboardType="numbers-and-punctuation"
+                onChangeText={(v) => setTime(formatTimeInput(v))}
+                selectTextOnFocus
+                keyboardType="number-pad"
                 maxLength={5}
                 style={s.input}
               />

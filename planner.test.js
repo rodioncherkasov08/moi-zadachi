@@ -32,3 +32,24 @@ test("Прогресс и первое незавершённое дело за�
   assert.equal(summary(tasks, date).percent, 100);
   assert.equal(summary(tasks, date).next, undefined);
 });
+const { quickEntry, suggestedTime, formatTimeInput } = require("./planner");
+test("Быстрый ввод распознаёт время только в конце названия", () => {
+  assert.deepEqual(quickEntry(" Зарядка в 7:05 ", "08:00"), {
+    title: "Зарядка",
+    time: "07:05",
+  });
+  assert.deepEqual(quickEntry("Купить хлеб 18:30", "09:00"), {
+    title: "Купить хлеб",
+    time: "18:30",
+  });
+  assert.equal(quickEntry("Прочитать 20 страниц", "13:30").time, "13:30");
+  assert.equal(quickEntry("Ужин 24:10", "13:00"), null);
+  assert.equal(quickEntry(" ", "12:00"), null);
+});
+test("Ввод времени и округление не переносят задачу на завтра", () => {
+  assert.equal(formatTimeInput("1830"), "18:30");
+  assert.equal(formatTimeInput("09:0"), "09:0");
+  assert.equal(suggestedTime(true, new Date(2026, 1, 1, 11, 45)), "12:00");
+  assert.equal(suggestedTime(true, new Date(2026, 1, 1, 23, 52)), "23:59");
+  assert.equal(suggestedTime(false), "09:00");
+});
