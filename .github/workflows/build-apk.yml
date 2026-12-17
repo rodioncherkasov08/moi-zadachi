@@ -32,7 +32,7 @@ jobs:
         run: npm ci
 
       - name: Test planner
-        run: node --test planner.test.js
+        run: node --test planner.test.js cloud.test.js
 
       - name: Generate Android project
         run: CI=1 npx expo prebuild --platform android --no-install

@@ -1,7 +1,10 @@
+import { useAccount } from "./useAccount";
+import AccountPanel from "./AccountPanel";
 import { occurs, summary } from "./planner";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   SafeAreaView,
+  Image,
   View,
   Text,
   TextInput,
@@ -24,7 +27,7 @@ Notifications.setNotificationHandler({
     shouldSetBadge: false,
   }),
 });
-const KEY = "@moi_zadachi_v2";
+
 const CATS = [
   ["personal", "Личное", "#A78BFA"],
   ["work", "Работа", "#38BDF8"],
@@ -65,9 +68,7 @@ const MONTHS = [
   ],
   WD = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
 export default function App() {
-  const [tasks, setTasks] = useState([]),
-    [loaded, setLoaded] = useState(false),
-    [date, setDate] = useState(today()),
+  const [date, setDate] = useState(today()),
     [month, setMonth] = useState(new Date()),
     [screen, setScreen] = useState("tasks"),
     [modal, setModal] = useState(false),
@@ -106,16 +107,29 @@ export default function App() {
         input: "#F4F6FB",
       };
   const s = styles(p);
+  const account = useAccount({
+    setDark,
+    onReplace: async (next) => {
+      try {
+        await Notifications.cancelAllScheduledNotificationsAsync();
+        await Notifications.dismissAllNotificationsAsync();
+        for (const t of next) if (t.reminder) await schedule(t);
+      } catch {
+        Alert.alert(
+          "Задачи загружены",
+          "Не удалось обновить напоминания. Проверь разрешения.",
+        );
+      }
+    },
+  });
+  const {
+    state: { tasks },
+    setTasks,
+    loaded,
+  } = account;
   useEffect(() => {
     (async () => {
       try {
-        let raw = await AsyncStorage.getItem(KEY);
-        if (raw) {
-          let v = JSON.parse(raw);
-          setTasks(v.tasks || []);
-          if (typeof v.dark === "boolean") setDark(v.dark);
-        }
-        setLoaded(true);
         let q = await Notifications.getPermissionsAsync();
         if (!q.granted) await Notifications.requestPermissionsAsync();
         if (Platform.OS === "android")
@@ -133,10 +147,10 @@ export default function App() {
   }, []);
   useEffect(() => {
     if (loaded)
-      AsyncStorage.setItem(KEY, JSON.stringify({ tasks, dark })).catch(() =>
-        Alert.alert("Ошибка", "Не удалось сохранить задачи на устройстве."),
+      AsyncStorage.setItem("@richday.theme", dark ? "dark" : "light").catch(
+        () => {},
       );
-  }, [tasks, dark, loaded]);
+  }, [dark, loaded]);
   const dow = new Date(date + "T12:00:00").getDay();
   const stats = summary(tasks, date);
   const ranks = { urgent: 0, high: 1, normal: 2, low: 3 };
@@ -274,6 +288,7 @@ export default function App() {
     }
   }
   function newTask() {
+    if (account.busy) return Alert.alert("Дождись завершения синхронизации");
     if (!loaded) return Alert.alert("Хранилище задач пока недоступно");
     setEdit(null);
     setTitle("");
@@ -324,6 +339,7 @@ export default function App() {
     };
     setTasks((a) => (edit ? a.map((x) => (x.id === t.id ? t : x)) : [...a, t]));
     setFilter("all");
+    setScreen("tasks");
     setModal(false);
     await schedule(t);
   }
@@ -375,8 +391,28 @@ export default function App() {
         backgroundColor={p.background[0]}
       />
       <View style={s.header}>
-        <View>
-          <Text style={s.heading}>🦊 Richday</Text>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            flexShrink: 1,
+          }}
+        >
+          <Image
+            source={require("./assets/fox.png")}
+            fadeDuration={0}
+            style={{ width: 44, height: 47 }}
+            resizeMode="contain"
+            accessible={false}
+          />
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            style={[s.heading, { flexShrink: 1 }]}
+          >
+            Richday
+          </Text>
         </View>
         <TouchableOpacity
           accessibilityLabel="Сменить тему"
@@ -393,14 +429,20 @@ export default function App() {
           <Text style={s.addText}>＋</Text>
         </TouchableOpacity>
       </View>
-      <ScrollView contentContainerStyle={{ paddingBottom: 30 }}>
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ paddingBottom: 30 }}
+      >
         <View style={s.tabs}>
           {[
             ["tasks", "Задачи"],
             ["calendar", "Календарь"],
+            ["account", "Аккаунт"],
           ].map(([v, l]) => (
             <TouchableOpacity
               key={v}
+              accessibilityLabel={l}
+              disabled={account.busy && screen === "account"}
               onPress={() => setScreen(v)}
               style={[s.tab, screen === v && s.tabOn]}
             >
@@ -408,247 +450,282 @@ export default function App() {
             </TouchableOpacity>
           ))}
         </View>
-        {screen === "calendar" && (
-          <View style={s.calendar}>
-            <View style={s.monthRow}>
-              <TouchableOpacity
-                onPress={() =>
-                  setMonth(
-                    new Date(month.getFullYear(), month.getMonth() - 1, 1),
-                  )
-                }
-              >
-                <Text style={s.arrow}>‹</Text>
-              </TouchableOpacity>
-              <Text style={s.monthTitle}>
-                {MONTHS[month.getMonth()]} {month.getFullYear()}
-              </Text>
-              <TouchableOpacity
-                onPress={() =>
-                  setMonth(
-                    new Date(month.getFullYear(), month.getMonth() + 1, 1),
-                  )
-                }
-              >
-                <Text style={s.arrow}>›</Text>
-              </TouchableOpacity>
-            </View>
-            <View style={s.week}>
-              {WD.map((x) => (
-                <Text key={x} style={s.weekday}>
-                  {x}
-                </Text>
-              ))}
-            </View>
-            <View style={s.days}>
-              {cells.map((d, i) => {
-                let k = d
-                    ? key(new Date(month.getFullYear(), month.getMonth(), d))
-                    : `x${i}`,
-                  sel = k === date;
-                return (
+        {screen === "account" ? (
+          <AccountPanel account={account} p={p} s={s} />
+        ) : (
+          <>
+            {screen === "calendar" && (
+              <View style={s.calendar}>
+                <View style={s.monthRow}>
                   <TouchableOpacity
-                    key={k}
-                    disabled={!d}
-                    onPress={() => choose(new Date(k + "T12:00:00"))}
-                    style={[s.day, sel && s.dayOn]}
+                    onPress={() =>
+                      setMonth(
+                        new Date(month.getFullYear(), month.getMonth() - 1, 1),
+                      )
+                    }
                   >
-                    <Text style={[s.dayText, sel && s.dayTextOn]}>
-                      {d || ""}
+                    <Text style={s.arrow}>‹</Text>
+                  </TouchableOpacity>
+                  <Text style={s.monthTitle}>
+                    {MONTHS[month.getMonth()]} {month.getFullYear()}
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() =>
+                      setMonth(
+                        new Date(month.getFullYear(), month.getMonth() + 1, 1),
+                      )
+                    }
+                  >
+                    <Text style={s.arrow}>›</Text>
+                  </TouchableOpacity>
+                </View>
+                <View style={s.week}>
+                  {WD.map((x) => (
+                    <Text key={x} style={s.weekday}>
+                      {x}
                     </Text>
-                    {d && tasks.some((t) => occurs(t, k)) && (
-                      <View
-                        style={[s.dot, sel && { backgroundColor: "#101426" }]}
-                      />
-                    )}
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          </View>
-        )}
-        {screen === "tasks" && (
-          <View style={s.strip}>
-            {week.map((d) => {
-              const k = key(d),
-                on = k === date,
-                day = summary(tasks, k);
-              return (
-                <TouchableOpacity
-                  key={k}
-                  onPress={() => choose(d)}
-                  style={[s.slot, on && s.filterOn]}
-                >
-                  <Text style={[s.tabText, on && s.filterTextOn]}>
-                    {WD[d.getDay()]}
-                  </Text>
-                  <Text style={[s.dateText, on && s.filterTextOn]}>
-                    {d.getDate()}
-                  </Text>
-                  <View
-                    style={{
-                      height: 4,
-                      width: 4,
-                      borderRadius: 2,
-                      backgroundColor: !day.total
-                        ? "transparent"
-                        : on
-                          ? "#101426"
-                          : day.percent === 100
-                            ? "#34D399"
-                            : p.accent,
-                    }}
-                  />
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        )}
-        <LinearGradient
-          style={s.hero}
-          colors={p.progressPanel}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 0.8 }}
-        >
-          <View style={s.row}>
-            <Text style={s.dateText}>
-              {selected.toLocaleDateString("ru-RU", {
-                day: "numeric",
-                month: "long",
-              })}
-            </Text>
-            <TouchableOpacity onPress={() => choose(new Date())}>
-              <Text style={s.jump}>
-                {date === today() ? "Сегодня" : "На сегодня"}
-              </Text>
-            </TouchableOpacity>
-          </View>
-          <View style={s.row}>
-            <Text style={s.score}>{stats.percent}%</Text>
-            <Text style={s.tabText}>
-              Выполнено {stats.completed} из {stats.total}
-            </Text>
-          </View>
-          <View
-            style={{ height: 7, borderRadius: 8, backgroundColor: p.panel2 }}
-          >
-            <View
-              style={{
-                height: 7,
-                borderRadius: 8,
-                width: stats.percent + "%",
-                backgroundColor: p.accent,
-              }}
-            />
-          </View>
-          {stats.total > 0 && (
-            <TouchableOpacity
-              disabled={!stats.next}
-              onPress={() => editTask(stats.next)}
-            >
-              <Text numberOfLines={2} style={s.focus}>
-                {stats.next
-                  ? "Далее   " + stats.next.time + "   ·   " + stats.next.title
-                  : "✓  Все задачи выполнены"}
-              </Text>
-            </TouchableOpacity>
-          )}
-        </LinearGradient>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={s.filters}
-        >
-          {[["all", "Все"], ...PRIS.map((x) => [x[0], x[1]])].map(([v, l]) => (
-            <TouchableOpacity
-              key={v}
-              onPress={() => setFilter(v)}
-              style={[s.filter, filter === v && s.filterOn]}
-            >
-              <Text style={[s.filterText, filter === v && s.filterTextOn]}>
-                {l}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </ScrollView>
-        <View style={s.list}>
-          {!shown.length ? (
-            <View style={s.empty}>
-              <Text style={s.spark}>✦</Text>
-              <Text style={s.emptyTitle}>
-                {filter === "all"
-                  ? "День свободен"
-                  : "Нет задач с таким приоритетом"}
-              </Text>
-              <Text style={s.emptyText}>
-                {filter === "all"
-                  ? "Запланируй первое дело на этот день."
-                  : "Выбери другой приоритет или покажи все задачи."}
-              </Text>
-              <TouchableOpacity
-                onPress={filter === "all" ? newTask : () => setFilter("all")}
-                style={s.primary}
-              >
-                <Text style={s.primaryText}>
-                  {filter === "all" ? "＋ Новая задача" : "Все задачи"}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          ) : (
-            shown.map((t) => {
-              let c = cat(t.category),
-                q = pri(t.priority),
-                d = done.has(t.id);
-              return (
-                <TouchableOpacity
-                  key={t.id}
-                  activeOpacity={0.9}
-                  onPress={() => editTask(t)}
-                  style={[s.task, d && s.taskDone]}
-                >
-                  <TouchableOpacity
-                    onPress={() => toggle(t)}
-                    style={[s.check, d && s.checkOn]}
-                  >
-                    <Text style={s.checkText}>{d ? "✓" : ""}</Text>
-                  </TouchableOpacity>
-                  <View style={[s.bar, { backgroundColor: c[2] }]} />
-                  <View style={s.taskBody}>
-                    <View style={s.titleRow}>
-                      <Text style={[s.taskTitle, d && s.strike]}>
-                        {t.title}
+                  ))}
+                </View>
+                <View style={s.days}>
+                  {cells.map((d, i) => {
+                    let k = d
+                        ? key(
+                            new Date(month.getFullYear(), month.getMonth(), d),
+                          )
+                        : `x${i}`,
+                      sel = k === date;
+                    return (
+                      <TouchableOpacity
+                        key={k}
+                        disabled={!d}
+                        onPress={() => choose(new Date(k + "T12:00:00"))}
+                        style={[s.day, sel && s.dayOn]}
+                      >
+                        <Text style={[s.dayText, sel && s.dayTextOn]}>
+                          {d || ""}
+                        </Text>
+                        {d && tasks.some((t) => occurs(t, k)) && (
+                          <View
+                            style={[
+                              s.dot,
+                              sel && { backgroundColor: "#101426" },
+                            ]}
+                          />
+                        )}
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+            )}
+            {screen === "tasks" && (
+              <View style={s.strip}>
+                {week.map((d) => {
+                  const k = key(d),
+                    on = k === date,
+                    day = summary(tasks, k);
+                  return (
+                    <TouchableOpacity
+                      key={k}
+                      onPress={() => choose(d)}
+                      style={[s.slot, on && s.filterOn]}
+                    >
+                      <Text style={[s.tabText, on && s.filterTextOn]}>
+                        {WD[d.getDay()]}
+                      </Text>
+                      <Text style={[s.dateText, on && s.filterTextOn]}>
+                        {d.getDate()}
                       </Text>
                       <View
-                        style={[s.priorityDot, { backgroundColor: q[2] }]}
+                        style={{
+                          height: 4,
+                          width: 4,
+                          borderRadius: 2,
+                          backgroundColor: !day.total
+                            ? "transparent"
+                            : on
+                              ? "#101426"
+                              : day.percent === 100
+                                ? "#34D399"
+                                : p.accent,
+                        }}
                       />
-                    </View>
-                    <Text style={s.meta}>
-                      {t.time} · {rep(t.repeat)}
-                      {t.repeat === "custom" ? ` · ${t.mins} мин` : ""}
-                    </Text>
-                    <View style={s.badges}>
-                      <View style={[s.badge, { backgroundColor: c[2] + "22" }]}>
-                        <Text style={[s.badgeText, { color: c[2] }]}>
-                          {c[1]}
-                        </Text>
-                      </View>
-                      <Text style={[s.priText, { color: q[2] }]}>{q[1]}</Text>
-                      {t.reminder && (
-                        <Text style={s.bell}>{t.untilDone ? "🔁" : "🔔"}</Text>
-                      )}
-                    </View>
-                  </View>
-                  <TouchableOpacity onPress={() => remove(t)} style={s.remove}>
-                    <Text style={s.removeText}>×</Text>
-                  </TouchableOpacity>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
+            <LinearGradient
+              style={s.hero}
+              colors={p.progressPanel}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0.8 }}
+            >
+              <View style={s.row}>
+                <Text style={s.dateText}>
+                  {selected.toLocaleDateString("ru-RU", {
+                    day: "numeric",
+                    month: "long",
+                  })}
+                </Text>
+                <TouchableOpacity onPress={() => choose(new Date())}>
+                  <Text style={s.jump}>
+                    {date === today() ? "Сегодня" : "На сегодня"}
+                  </Text>
                 </TouchableOpacity>
-              );
-            })
-          )}
-          <Text style={s.footer}>
-            Локальные данные · уведомления зависят от разрешений Android
-          </Text>
-        </View>
+              </View>
+              <View style={s.row}>
+                <Text style={s.score}>{stats.percent}%</Text>
+                <Text style={s.tabText}>
+                  Выполнено {stats.completed} из {stats.total}
+                </Text>
+              </View>
+              <View
+                style={{
+                  height: 7,
+                  borderRadius: 8,
+                  backgroundColor: p.panel2,
+                }}
+              >
+                <View
+                  style={{
+                    height: 7,
+                    borderRadius: 8,
+                    width: stats.percent + "%",
+                    backgroundColor: p.accent,
+                  }}
+                />
+              </View>
+              {stats.total > 0 && (
+                <TouchableOpacity
+                  disabled={!stats.next}
+                  onPress={() => editTask(stats.next)}
+                >
+                  <Text numberOfLines={2} style={s.focus}>
+                    {stats.next
+                      ? "Далее   " +
+                        stats.next.time +
+                        "   ·   " +
+                        stats.next.title
+                      : "✓  Все задачи выполнены"}
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </LinearGradient>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={s.filters}
+            >
+              {[["all", "Все"], ...PRIS.map((x) => [x[0], x[1]])].map(
+                ([v, l]) => (
+                  <TouchableOpacity
+                    key={v}
+                    onPress={() => setFilter(v)}
+                    style={[s.filter, filter === v && s.filterOn]}
+                  >
+                    <Text
+                      style={[s.filterText, filter === v && s.filterTextOn]}
+                    >
+                      {l}
+                    </Text>
+                  </TouchableOpacity>
+                ),
+              )}
+            </ScrollView>
+            <View style={s.list}>
+              {!shown.length ? (
+                <View style={s.empty}>
+                  <Text style={s.spark}>✦</Text>
+                  <Text style={s.emptyTitle}>
+                    {filter === "all"
+                      ? "День свободен"
+                      : "Нет задач с таким приоритетом"}
+                  </Text>
+                  <Text style={s.emptyText}>
+                    {filter === "all"
+                      ? "Запланируй первое дело на этот день."
+                      : "Выбери другой приоритет или покажи все задачи."}
+                  </Text>
+                  <TouchableOpacity
+                    onPress={
+                      filter === "all" ? newTask : () => setFilter("all")
+                    }
+                    style={s.primary}
+                  >
+                    <Text style={s.primaryText}>
+                      {filter === "all" ? "＋ Новая задача" : "Все задачи"}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                shown.map((t) => {
+                  let c = cat(t.category),
+                    q = pri(t.priority),
+                    d = done.has(t.id);
+                  return (
+                    <TouchableOpacity
+                      key={t.id}
+                      activeOpacity={0.9}
+                      onPress={() => editTask(t)}
+                      style={[s.task, d && s.taskDone]}
+                    >
+                      <TouchableOpacity
+                        onPress={() => toggle(t)}
+                        style={[s.check, d && s.checkOn]}
+                      >
+                        <Text style={s.checkText}>{d ? "✓" : ""}</Text>
+                      </TouchableOpacity>
+                      <View style={[s.bar, { backgroundColor: c[2] }]} />
+                      <View style={s.taskBody}>
+                        <View style={s.titleRow}>
+                          <Text style={[s.taskTitle, d && s.strike]}>
+                            {t.title}
+                          </Text>
+                          <View
+                            style={[s.priorityDot, { backgroundColor: q[2] }]}
+                          />
+                        </View>
+                        <Text style={s.meta}>
+                          {t.time} · {rep(t.repeat)}
+                          {t.repeat === "custom" ? ` · ${t.mins} мин` : ""}
+                        </Text>
+                        <View style={s.badges}>
+                          <View
+                            style={[s.badge, { backgroundColor: c[2] + "22" }]}
+                          >
+                            <Text style={[s.badgeText, { color: c[2] }]}>
+                              {c[1]}
+                            </Text>
+                          </View>
+                          <Text style={[s.priText, { color: q[2] }]}>
+                            {q[1]}
+                          </Text>
+                          {t.reminder && (
+                            <Text style={s.bell}>
+                              {t.untilDone ? "🔁" : "🔔"}
+                            </Text>
+                          )}
+                        </View>
+                      </View>
+                      <TouchableOpacity
+                        onPress={() => remove(t)}
+                        style={s.remove}
+                      >
+                        <Text style={s.removeText}>×</Text>
+                      </TouchableOpacity>
+                    </TouchableOpacity>
+                  );
+                })
+              )}
+              <Text style={s.footer} onPress={() => setScreen("account")}>
+                {account.state.tag
+                  ? account.status
+                  : "Задачи на устройстве · Войти в аккаунт"}
+              </Text>
+            </View>
+          </>
+        )}
       </ScrollView>
       <Modal
         visible={modal}
@@ -863,7 +940,13 @@ function styles(p) {
       backgroundColor: p.panel2,
       marginBottom: 13,
     },
-    tab: { flex: 1, padding: 10, alignItems: "center", borderRadius: 11 },
+    tab: {
+      flex: 1,
+      paddingHorizontal: 2,
+      paddingVertical: 11,
+      alignItems: "center",
+      borderRadius: 11,
+    },
     tabOn: { backgroundColor: p.panel },
     tabText: { fontSize: 13, fontWeight: "800", color: p.muted },
     tabTextOn: { color: p.text },

@@ -3,11 +3,12 @@
     "name": "Richday",
     "slug": "richday",
     "icon": "./assets/richday.png",
-    "version": "3.0.4",
+    "version": "3.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "plugins": [
+      "expo-secure-store",
       [
         "expo-notifications",
         {
@@ -18,7 +19,7 @@
     ],
     "android": {
       "package": "com.rodion.moi_zadachi",
-      "versionCode": 7
+      "versionCode": 8
     },
     "ios": {
       "bundleIdentifier": "com.rodion.moi_zadachi"

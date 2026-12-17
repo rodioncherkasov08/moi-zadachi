@@ -56,3 +56,19 @@ adb shell input tap "$x" "$y"
 sleep 2
 adb shell pidof "$app"
 adb exec-out screencap -p > richday-home-light.png
+
+# Open the account panel without authenticating a real user.
+read -r x y < <(python3 - <<'PY'
+import re
+import xml.etree.ElementTree as ET
+button = ET.parse("window.xml").find(".//node[@content-desc='Аккаунт']")
+left, top, right, bottom = map(int, re.findall(r"\d+", button.get("bounds")))
+print((left + right) // 2, (top + bottom) // 2)
+PY
+)
+adb shell input tap "$x" "$y"
+sleep 2
+adb shell uiautomator dump /sdcard/window.xml
+adb shell cat /sdcard/window.xml > window.xml
+grep -q 'Вход в Richday' window.xml
+adb exec-out screencap -p > richday-home-account.png
