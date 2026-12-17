@@ -8,4 +8,4 @@
 
 Используйте Node.js 20.19 или новее. Установите зависимости командой `npm ci`. Запустите тесты командой `node --test`. Для запуска на устройстве через Android SDK выполните `npm run android`.
 
-Для проверки сборки JavaScript выполните `npx expo export --platform android`. После слияния в main GitHub Actions собирает APK и хранит его семь дней. Для публикации потребуется постоянный ключ подписи.
+Для проверки сборки JavaScript выполните `npx expo export --platform android`. При отправке в ветку rich-day или main GitHub Actions собирает APK и хранит его семь дней. Для публикации потребуется постоянный ключ подписи.
