@@ -54,7 +54,36 @@ function quickEntry(input, fallback) {
     time: match[2].padStart(2, "0") + ":" + match[3],
   };
 }
+function mondayIndex(day) {
+  return (day.getDay() + 6) % 7;
+}
+
+// Calendar arithmetic keeps the local weekday across daylight saving changes.
+function shiftDay(day, offset) {
+  const next = new Date(day);
+  next.setDate(next.getDate() + offset);
+  return next;
+}
+
+const rank = { urgent: 0, high: 1, normal: 2, low: 3 };
+function dayTasks(tasks, date, filter) {
+  return tasks
+    .filter(
+      (t) => occurs(t, date) && (filter === "all" || t.priority === filter),
+    )
+    .sort(
+      (a, b) =>
+        Number(!!a.doneDates?.includes(date)) -
+          Number(!!b.doneDates?.includes(date)) ||
+        rank[a.priority] - rank[b.priority] ||
+        a.time.localeCompare(b.time),
+    );
+}
+
 module.exports = {
+  mondayIndex,
+  shiftDay,
+  dayTasks,
   occurs,
   summary,
   formatTimeInput,

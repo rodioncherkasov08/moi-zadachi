@@ -53,3 +53,34 @@ test("Ввод времени и округление не переносят з
   assert.equal(suggestedTime(true, new Date(2026, 1, 1, 23, 52)), "23:59");
   assert.equal(suggestedTime(false), "09:00");
 });
+const { mondayIndex, shiftDay, dayTasks } = require("./planner");
+test("Переход между неделями сохраняет день недели на границах года и високосного февраля", () => {
+  for (const [a, b] of [
+    ["2025-12-29", "2026-01-05"],
+    ["2024-02-25", "2024-03-03"],
+    ["2026-03-04", "2026-03-11"],
+  ]) {
+    const from = new Date(a + "T12:00:00"),
+      to = new Date(b + "T12:00:00");
+    assert.deepEqual(shiftDay(from, 7), to);
+    assert.deepEqual(shiftDay(to, -7), from);
+    assert.equal(mondayIndex(from), mondayIndex(to));
+  }
+  assert.equal(mondayIndex(new Date(2026, 0, 5)), 0);
+  assert.equal(mondayIndex(new Date(2026, 0, 4)), 6);
+});
+test("Сделанное опускается вниз только на выбранный день, приоритеты сохраняются", () => {
+  const list = ["urgent", "low", "high", "normal"].map((priority) => ({
+    priority,
+    repeat: "daily",
+    date,
+    time: "11:00",
+    doneDates: priority === "urgent" ? [date] : [],
+  }));
+  assert.deepEqual(
+    dayTasks(list, date, "all").map((t) => t.priority),
+    ["high", "normal", "low", "urgent"],
+  );
+  assert.equal(dayTasks(list, "2026-01-06", "all")[0].priority, "urgent");
+  assert.deepEqual(dayTasks(list, date, "urgent"), [list[0]]);
+});

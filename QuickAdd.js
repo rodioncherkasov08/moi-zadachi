@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   View,
   Text,
@@ -12,6 +12,7 @@ import { quickEntry, suggestedTime } from "./planner";
 export default function QuickAdd({ date, isToday, onAdd, disabled, p, s }) {
   const [draft, setDraft] = useState("");
   const [fallback, setFallback] = useState(() => suggestedTime(isToday));
+  useEffect(() => setFallback(suggestedTime(isToday)), [date, isToday]);
   const entry = quickEntry(draft, fallback);
   function submit() {
     if (disabled || !draft.trim()) return;

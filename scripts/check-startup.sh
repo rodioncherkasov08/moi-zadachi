@@ -72,3 +72,25 @@ grep -q 'Walk' window.xml
 grep -q '18:30 · Один раз' window.xml
 echo "Guest quick entry persisted after restart"
 adb exec-out screencap -p > richday-home-guest.png
+
+# Week navigation must select another date, then restore today's task.
+tap_control() {
+  local x y
+  read -r x y < <(python3 - "$1" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+item = next(n for n in ET.parse("window.xml").iter("node") if n.get("content-desc")==sys.argv[1])
+x1,y1,x2,y2 = map(int, re.findall(r"\d+", item.get("bounds")))
+print((x1+x2)//2, (y1+y2)//2)
+PY
+  )
+  adb shell input tap "$x" "$y"
+  sleep 1
+  adb shell uiautomator dump /sdcard/window.xml
+  adb shell cat /sdcard/window.xml > window.xml
+}
+grep -q 'Срочный' window.xml
+tap_control 'Следующая неделя'
+grep -q 'День свободен' window.xml
+tap_control 'Вернуться к сегодняшнему дню'
+grep -q 'Walk' window.xml
+echo "Guest week navigation OK"

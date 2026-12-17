@@ -1,5 +1,13 @@
 import QuickAdd from "./QuickAdd";
-import { formatTimeInput, suggestedTime, occurs, summary } from "./planner";
+import {
+  formatTimeInput,
+  suggestedTime,
+  occurs,
+  summary,
+  mondayIndex,
+  shiftDay,
+  dayTasks,
+} from "./planner";
 import { useAccount } from "./useAccount";
 import AccountPanel from "./AccountPanel";
 import React, { useEffect, useMemo, useState } from "react";
@@ -67,7 +75,7 @@ const MONTHS = [
     "Ноябрь",
     "Декабрь",
   ],
-  WD = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
+  WD = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 export default function App() {
   const [date, setDate] = useState(today()),
     [month, setMonth] = useState(new Date()),
@@ -170,15 +178,7 @@ export default function App() {
   useEffect(() => {
     if (!stats.total) setFilter("all");
   }, [stats.total]);
-  const ranks = { urgent: 0, high: 1, normal: 2, low: 3 };
-  const shown = tasks
-    .filter(
-      (t) => occurs(t, date) && (filter === "all" || t.priority === filter),
-    )
-    .sort(
-      (a, b) =>
-        ranks[a.priority] - ranks[b.priority] || a.time.localeCompare(b.time),
-    );
+  const shown = dayTasks(tasks, date, filter);
   const done = new Set(
     shown.filter((t) => t.doneDates?.includes(date)).map((t) => t.id),
   );
@@ -188,16 +188,14 @@ export default function App() {
     setFilter("all");
   }
   const selected = new Date(date + "T12:00:00");
-  const week = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(selected);
-    d.setDate(d.getDate() - ((dow + 6) % 7) + i);
-    return d;
-  });
+  const week = Array.from({ length: 7 }, (_, i) =>
+    shiftDay(selected, i - mondayIndex(selected)),
+  );
   const cells = useMemo(() => {
     let y = month.getFullYear(),
       m = month.getMonth();
     return [
-      ...Array(new Date(y, m, 1).getDay()).fill(null),
+      ...Array(mondayIndex(new Date(y, m, 1))).fill(null),
       ...Array.from(
         { length: new Date(y, m + 1, 0).getDate() },
         (_, i) => i + 1,
@@ -554,7 +552,7 @@ export default function App() {
                       style={[s.slot, on && s.filterOn]}
                     >
                       <Text style={[s.tabText, on && s.filterTextOn]}>
-                        {WD[d.getDay()]}
+                        {WD[mondayIndex(d)]}
                       </Text>
                       <Text style={[s.dateText, on && s.filterTextOn]}>
                         {d.getDate()}
@@ -585,17 +583,45 @@ export default function App() {
               end={{ x: 1, y: 0.8 }}
             >
               <View style={s.row}>
-                <Text style={s.dateText}>
+                <Text style={[s.dateText, { flex: 1, marginRight: 6 }]}>
                   {selected.toLocaleDateString("ru-RU", {
                     day: "numeric",
                     month: "long",
+                    ...(selected.getFullYear() !== new Date().getFullYear()
+                      ? { year: "numeric" }
+                      : {}),
                   })}
                 </Text>
-                <TouchableOpacity onPress={() => choose(new Date())}>
-                  <Text style={s.jump}>
-                    {date === today() ? "Сегодня" : "На сегодня"}
-                  </Text>
-                </TouchableOpacity>
+                <View style={s.weekNav}>
+                  {screen === "tasks" && (
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel="Предыдущая неделя"
+                      onPress={() => choose(shiftDay(selected, -7))}
+                      style={s.step}
+                    >
+                      <Text style={s.chevron}>‹</Text>
+                    </TouchableOpacity>
+                  )}
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel="Вернуться к сегодняшнему дню"
+                    onPress={() => choose(new Date())}
+                    style={s.todayButton}
+                  >
+                    <Text style={s.jump}>Сегодня</Text>
+                  </TouchableOpacity>
+                  {screen === "tasks" && (
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel="Следующая неделя"
+                      onPress={() => choose(shiftDay(selected, 7))}
+                      style={s.step}
+                    >
+                      <Text style={s.chevron}>›</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
               </View>
               <View style={s.row}>
                 <Text style={s.score}>{stats.percent}%</Text>
@@ -637,7 +663,7 @@ export default function App() {
             </LinearGradient>
             {screen === "tasks" && (
               <QuickAdd
-                key={date + (account.state.tag || "guest")}
+                key={account.state.tag || "guest"}
                 date={date}
                 isToday={date === today()}
                 disabled={!loaded || account.busy}
@@ -650,16 +676,14 @@ export default function App() {
               />
             )}
             {stats.total > 0 && (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={s.filters}
-              >
+              <View style={s.filters}>
                 {[["all", "Все"], ...PRIS.map((x) => [x[0], x[1]])].map(
                   ([v, l]) => (
                     <TouchableOpacity
                       key={v}
-                      onPress={() => setFilter(v)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: filter === v }}
+                      onPress={() => setFilter(v === filter ? "all" : v)}
                       style={[s.filter, filter === v && s.filterOn]}
                     >
                       <Text
@@ -670,7 +694,7 @@ export default function App() {
                     </TouchableOpacity>
                   ),
                 )}
-              </ScrollView>
+              </View>
             )}
             <View style={s.list}>
               {!shown.length ? (
@@ -1066,13 +1090,25 @@ function styles(p) {
       alignItems: "center",
       justifyContent: "space-between",
     },
-    jump: {
-      color: p.text,
-      fontWeight: "700",
+    weekNav: {
+      flexDirection: "row",
+      alignItems: "center",
       backgroundColor: p.panel2,
-      padding: 8,
-      borderRadius: 10,
+      borderRadius: 13,
     },
+    todayButton: {
+      minHeight: 40,
+      justifyContent: "center",
+      paddingHorizontal: 6,
+    },
+    jump: { fontSize: 13, fontWeight: "700", color: p.text },
+    step: {
+      width: 38,
+      height: 40,
+      justifyContent: "center",
+      alignItems: "center",
+    },
+    chevron: { color: p.text, fontSize: 26, lineHeight: 29 },
     score: {
       color: p.text,
       fontSize: 38,
@@ -1084,7 +1120,6 @@ function styles(p) {
       fontSize: 15,
       fontWeight: "900",
       color: p.text,
-      textTransform: "capitalize",
     },
     progress: {
       backgroundColor: p.panel2,
@@ -1095,10 +1130,19 @@ function styles(p) {
       fontSize: 11,
       fontWeight: "900",
     },
-    filters: { paddingHorizontal: 20, paddingBottom: 10, gap: 7 },
+    filters: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      paddingHorizontal: 18,
+      paddingBottom: 12,
+      gap: 5,
+    },
     filter: {
-      paddingVertical: 7,
-      paddingHorizontal: 12,
+      flexGrow: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      minHeight: 36,
+      paddingHorizontal: 6,
       borderRadius: 10,
       backgroundColor: p.panel,
       borderWidth: 1,
