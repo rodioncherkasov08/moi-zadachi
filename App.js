@@ -365,9 +365,7 @@ export default function App() {
       />
       <View style={s.header}>
         <View>
-          <Text style={s.heading}>
-            <Text style={{ color: p.accent }}>☀ </Text>Richday
-          </Text>
+          <Text style={s.heading}>🦊 Richday</Text>
         </View>
         <TouchableOpacity
           accessibilityLabel="Сменить тему"

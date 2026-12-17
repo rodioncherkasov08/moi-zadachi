@@ -35,7 +35,9 @@ for attempt in 1 2; do
     adb shell cat /sdcard/window.xml > window.xml
   fi
   grep -q "package=\"$app\"" window.xml
+  grep -q "Richday" window.xml
   grep -q 'Задачи' window.xml
   grep -q 'Календарь' window.xml
   echo "Launch $attempt OK"
 done
+adb exec-out screencap -p > richday-home.png

@@ -96,3 +96,10 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: bash scripts/check-startup.sh apk/app-release.apk
+      - name: Save emulator screenshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: Richday-home
+          path: richday-home.png
+          if-no-files-found: error
+          retention-days: 7
