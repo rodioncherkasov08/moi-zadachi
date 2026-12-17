@@ -366,7 +366,7 @@ export default function App() {
       <View style={s.header}>
         <View>
           <Text style={s.heading}>
-            <Text style={{ color: p.accent }}>☀ </Text>Рич Дэй
+            <Text style={{ color: p.accent }}>☀ </Text>Richday
           </Text>
         </View>
         <TouchableOpacity

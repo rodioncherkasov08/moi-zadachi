@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Richday APK
 
 on:
   workflow_dispatch:
@@ -48,7 +48,7 @@ jobs:
       - name: Upload release APK
         uses: actions/upload-artifact@v4
         with:
-          name: rich-day-release-apk
+          name: Richday-release-apk
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 7
