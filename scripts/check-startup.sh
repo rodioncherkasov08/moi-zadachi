@@ -29,6 +29,7 @@ for attempt in 1 2; do
   grep -q "Richday" window.xml
   grep -q 'Задачи' window.xml
   grep -q 'Календарь' window.xml
+  if grep -q "Аккаунт" window.xml; then exit 1; fi
   echo "Launch $attempt OK"
 done
 adb exec-out screencap -p > richday-home.png

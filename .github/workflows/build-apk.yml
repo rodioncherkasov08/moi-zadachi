@@ -32,7 +32,7 @@ jobs:
         run: npm ci
 
       - name: Test planner
-        run: node --test planner.test.js cloud.test.js
+        run: node --test planner.test.js backup.test.js
 
       - name: Generate Android project
         run: CI=1 npx expo prebuild --platform android --no-install
@@ -71,9 +71,8 @@ jobs:
         id: previous
         env:
           GH_TOKEN: ${{ github.token }}
-          PREVIOUS_SHA: ${{ github.event.before }}
         run: |
-          run_id=$(gh run list --workflow build-apk.yml --branch "$GITHUB_REF_NAME" --commit "$PREVIOUS_SHA" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          run_id=$(gh run list --workflow build-apk.yml --branch "$GITHUB_REF_NAME" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
       - name: Fetch previous APK if retained
         if: steps.previous.outputs.run_id != ''
