@@ -3,6 +3,7 @@ set -euo pipefail
 
 app=com.rodion.moi_zadachi
 on_failure() {
+  if [[ -f window.xml ]]; then grep -o 'text="[^"]*"' window.xml | tail -40 || true; fi
   adb logcat -d -b crash | tail -100
   adb logcat -d -s ReactNativeJS:E ReactNative:E AndroidRuntime:E | tail -100
   adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' || true
@@ -21,19 +22,9 @@ for attempt in 1 2; do
   adb shell am start -W -n "$app/.MainActivity"
   sleep 10
   adb shell pidof "$app"
-  # Dismiss the first-run Android notification prompt without granting access.
-  if adb shell dumpsys window windows | grep 'mCurrentFocus' | grep -i permissioncontroller; then
-    adb shell input keyevent KEYCODE_BACK
-    sleep 2
-  fi
+  # Startup must work without any notification permission prompt.
   adb shell uiautomator dump /sdcard/window.xml
   adb shell cat /sdcard/window.xml > window.xml
-  if grep -q 'permissioncontroller:id/permission_deny_button' window.xml; then
-    adb shell input keyevent KEYCODE_BACK
-    sleep 2
-    adb shell uiautomator dump /sdcard/window.xml
-    adb shell cat /sdcard/window.xml > window.xml
-  fi
   grep -q "package=\"$app\"" window.xml
   grep -q "Richday" window.xml
   grep -q 'Задачи' window.xml
@@ -78,6 +69,6 @@ sleep 6
 adb shell uiautomator dump /sdcard/window.xml
 adb shell cat /sdcard/window.xml > window.xml
 grep -q 'Walk' window.xml
-grep -q '18:30' window.xml
+grep -q '18:30 · Один раз' window.xml
 echo "Guest quick entry persisted after restart"
 adb exec-out screencap -p > richday-home-guest.png

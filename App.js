@@ -114,7 +114,12 @@ export default function App() {
       try {
         await Notifications.cancelAllScheduledNotificationsAsync();
         await Notifications.dismissAllNotificationsAsync();
-        for (const t of next) if (t.reminder) await schedule(t);
+        if (
+          next.some((t) => t.reminder) &&
+          (await Notifications.getPermissionsAsync()).granted
+        ) {
+          for (const t of next) if (t.reminder) await schedule(t);
+        }
       } catch {
         Alert.alert(
           "Задачи загружены",
@@ -128,24 +133,32 @@ export default function App() {
     setTasks,
     loaded,
   } = account;
-  useEffect(() => {
-    (async () => {
-      try {
-        let q = await Notifications.getPermissionsAsync();
-        if (!q.granted) await Notifications.requestPermissionsAsync();
-        if (Platform.OS === "android")
-          await Notifications.setNotificationChannelAsync("task-reminders", {
-            name: "Напоминания",
-            importance: Notifications.AndroidImportance.MAX,
-            vibrationPattern: [0, 250, 150, 250],
-            lightColor: "#FFC65A",
-            sound: "default",
-          });
-      } catch (e) {
-        Alert.alert("Ошибка", "Не удалось настроить приложение.");
-      }
-    })();
-  }, []);
+  async function allowReminders() {
+    try {
+      if (Platform.OS === "android")
+        await Notifications.setNotificationChannelAsync("task-reminders", {
+          name: "Напоминания",
+          importance: Notifications.AndroidImportance.MAX,
+          vibrationPattern: [0, 250, 150, 250],
+          lightColor: "#FFC65A",
+          sound: "default",
+        });
+      const permission = await Notifications.getPermissionsAsync();
+      if (permission.granted) return true;
+      if (
+        permission.canAskAgain &&
+        (await Notifications.requestPermissionsAsync()).granted
+      )
+        return true;
+    } catch (error) {
+      console.warn(error);
+    }
+    Alert.alert(
+      "Задача сохранена без напоминания",
+      "Разреши уведомления в настройках телефона и включи напоминание в карточке задачи.",
+    );
+    return false;
+  }
   useEffect(() => {
     if (loaded)
       AsyncStorage.setItem("@richday.theme", dark ? "dark" : "light").catch(
@@ -341,11 +354,12 @@ export default function App() {
       weekday: edit?.weekday ?? dow,
       doneDates: edit?.doneDates || [],
     };
+    if (t.reminder && !(await allowReminders())) t.reminder = false;
     setTasks((a) => (edit ? a.map((x) => (x.id === t.id ? t : x)) : [...a, t]));
     setFilter("all");
     setScreen("tasks");
     setModal(false);
-    await schedule(t);
+    if (t.reminder || edit?.reminder) await schedule(t);
   }
   async function toggle(t) {
     let was = done.has(t.id);
@@ -361,6 +375,7 @@ export default function App() {
             },
       ),
     );
+    if (!t.reminder) return;
     if (!was && (t.untilDone || t.repeat === "once")) await cancel(t.id);
     else if (was && (t.untilDone || t.repeat === "once"))
       await schedule({
