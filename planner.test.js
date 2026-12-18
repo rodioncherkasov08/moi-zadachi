@@ -84,3 +84,18 @@ test("Сделанное опускается вниз только на выб�
   assert.equal(dayTasks(list, "2026-01-06", "all")[0].priority, "urgent");
   assert.deepEqual(dayTasks(list, date, "urgent"), [list[0]]);
 });
+
+test("Задача по будням, созданная в выходной, видна в ближайший понедельник", () => {
+  const { firstTaskDay } = require("./planner");
+  for (const day of [31, 32, 33]) {
+    const start = new Date(2026, 0, day, 12);
+    assert.deepEqual(firstTaskDay(start, "weekdays"), new Date(2026, 1, 2, 12));
+    assert.deepEqual(firstTaskDay(start, "once"), start);
+  }
+});
+test("Время можно ввести без начального нуля", () => {
+  assert.equal(formatTimeInput("9:30"), "09:30");
+  assert.equal(formatTimeInput("930"), "09:30");
+  assert.equal(formatTimeInput("23:59"), "23:59");
+  assert.equal(formatTimeInput("24:00"), "24:00");
+});

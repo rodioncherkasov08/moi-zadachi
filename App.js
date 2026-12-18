@@ -1,6 +1,8 @@
 import QuickAdd from "./QuickAdd";
 import {
   formatTimeInput,
+  quickEntry,
+  firstTaskDay,
   suggestedTime,
   occurs,
   summary,
@@ -8,7 +10,7 @@ import {
   shiftDay,
   dayTasks,
 } from "./planner";
-import { KEY, loadLocal } from "./backup";
+import { KEY, openLocal } from "./backup";
 import LocalBackup from "./LocalBackup";
 import React, { useEffect, useMemo, useState } from "react";
 import {
@@ -24,6 +26,8 @@ import {
   Alert,
   Switch,
   Modal,
+  Keyboard,
+  KeyboardAvoidingView,
   StatusBar,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
@@ -82,6 +86,7 @@ export default function App() {
     [screen, setScreen] = useState("tasks"),
     [modal, setModal] = useState(false),
     [edit, setEdit] = useState(null);
+  const [draft, setDraft] = useState("");
   const [title, setTitle] = useState(""),
     [time, setTime] = useState("09:00"),
     [repeat, setRepeat] = useState("daily"),
@@ -118,15 +123,26 @@ export default function App() {
   const s = styles(p);
   const [tasks, setTasks] = useState([]);
   const [loaded, setLoaded] = useState(false);
+  const [added, setAdded] = useState(null);
+  useEffect(() => {
+    if (!added) return;
+    const timeout = setTimeout(() => setAdded(null), 3000);
+    return () => clearTimeout(timeout);
+  }, [added]);
   useEffect(() => {
     let active = true;
     Promise.all([
       AsyncStorage.getItem(KEY),
       AsyncStorage.getItem("@richday.theme"),
     ])
-      .then(([raw, theme]) => {
+      .then(async ([raw, theme]) => {
+        const local = await openLocal(raw, theme, AsyncStorage);
         if (!active) return;
-        const local = loadLocal(raw, theme);
+        if (local.skipped)
+          Alert.alert(
+            "Часть данных не удалось прочитать",
+            "Исходный список сохранён отдельно на телефоне. Можно добавлять новые задачи.",
+          );
         setTasks(local.tasks);
         setDark(local.dark);
         setLoaded(true);
@@ -174,7 +190,6 @@ export default function App() {
     );
     return false;
   }
-  const dow = new Date(date + "T12:00:00").getDay();
   const stats = summary(tasks, date);
   useEffect(() => {
     if (!stats.total) setFilter("all");
@@ -305,12 +320,15 @@ export default function App() {
   }
   function newTask() {
     if (!loaded) return Alert.alert("Хранилище задач пока недоступно");
+    const fallback = suggestedTime(date === today());
+    const entry = quickEntry(draft, fallback);
+    Keyboard.dismiss();
     setEdit(null);
-    setTitle("");
-    setTime(suggestedTime(date === today()));
+    setTitle(entry?.title ?? draft.trim());
+    setTime(entry?.time ?? fallback);
     setRepeat("once");
     setMins("30");
-    setReminder(true);
+    setReminder(false);
     setUntilDone(false);
     setCategory("personal");
     setPriority("normal");
@@ -328,6 +346,13 @@ export default function App() {
     setPriority(t.priority);
     setModal(true);
   }
+  function addTask(task) {
+    setTasks((previous) => [...previous, task]);
+    setDraft("");
+    setFilter("all");
+    setScreen("tasks");
+    setAdded(task);
+  }
   async function save() {
     if (!title.trim())
       return Alert.alert("Нужно название", "Введите название задачи.");
@@ -338,26 +363,48 @@ export default function App() {
       (!Number.isInteger(+mins) || +mins < 5 || +mins > 10080)
     )
       return Alert.alert("Интервал", "Введите от 5 до 10080 минут.");
-    let t = {
+    const start = edit ? selected : firstTaskDay(selected, repeat);
+    const t = {
       id: edit?.id || `${Date.now()}-${Math.random()}`,
       title: title.trim(),
       time,
       repeat,
       mins: +mins || 30,
       reminder,
-      untilDone,
+      untilDone: reminder && untilDone,
       category,
       priority,
-      date: edit?.date || date,
-      weekday: edit?.weekday ?? dow,
+      date: edit?.date || key(start),
+      weekday: edit?.weekday ?? start.getDay(),
       doneDates: edit?.doneDates || [],
     };
-    if (t.reminder && !(await allowReminders())) t.reminder = false;
-    setTasks((a) => (edit ? a.map((x) => (x.id === t.id ? t : x)) : [...a, t]));
-    setFilter("all");
-    setScreen("tasks");
+    if (edit) {
+      setTasks((a) => a.map((x) => (x.id === t.id ? t : x)));
+      setFilter("all");
+      setScreen("tasks");
+    } else {
+      if (t.date !== date) choose(start);
+      addTask(t);
+    }
+    Keyboard.dismiss();
     setModal(false);
-    if (t.reminder || edit?.reminder) await schedule(t);
+    // Saving a task must never depend on the notification permission dialog.
+    if (!reminder && !edit?.reminder) return;
+    try {
+      if (reminder && !(await allowReminders())) {
+        setTasks((a) =>
+          a.map((x) =>
+            x.id === t.id ? { ...x, reminder: false, untilDone: false } : x,
+          ),
+        );
+        if (edit?.reminder) await cancel(t.id);
+        return;
+      }
+      await schedule(t);
+    } catch (error) {
+      console.warn(error);
+      Alert.alert("Задача сохранена", "Не удалось настроить напоминание.");
+    }
   }
   async function toggle(t) {
     let was = done.has(t.id);
@@ -450,6 +497,20 @@ export default function App() {
           <Text style={s.addText}>＋</Text>
         </TouchableOpacity>
       </View>
+      {added && (
+        <Text
+          accessibilityLiveRegion="polite"
+          numberOfLines={1}
+          style={{
+            color: p.accent,
+            fontWeight: "700",
+            marginHorizontal: 20,
+            marginBottom: 10,
+          }}
+        >
+          ✓ Добавлено · {added.time} · {added.title}
+        </Text>
+      )}
       <ScrollView
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ paddingBottom: 30 }}
@@ -654,10 +715,10 @@ export default function App() {
             isToday={date === today()}
             p={p}
             s={s}
-            onAdd={(task) => {
-              setTasks((a) => [...a, task]);
-              setFilter("all");
-            }}
+            draft={draft}
+            setDraft={setDraft}
+            onOpen={newTask}
+            onAdd={addTask}
           />
         )}
         {stats.total > 0 && (
@@ -767,9 +828,12 @@ export default function App() {
         animationType="slide"
         onRequestClose={() => setModal(false)}
       >
-        <View style={s.backdrop}>
+        <KeyboardAvoidingView
+          style={s.backdrop}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+        >
           <View style={s.sheet}>
-            <ScrollView keyboardShouldPersistTaps="handled">
+            <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled">
               <View style={s.modalHead}>
                 <Text style={s.modalTitle}>
                   {edit ? "Изменить задачу" : "Новая задача"}
@@ -780,6 +844,9 @@ export default function App() {
               </View>
               <Text style={s.field}>НАЗВАНИЕ</Text>
               <TextInput
+                accessibilityLabel="Название задачи"
+                returnKeyType="done"
+                onSubmitEditing={save}
                 value={title}
                 onChangeText={setTitle}
                 placeholder="Например, читать 20 минут"
@@ -893,7 +960,8 @@ export default function App() {
                   </Text>
                 </View>
                 <Switch
-                  value={untilDone}
+                  disabled={!reminder}
+                  value={reminder && untilDone}
                   onValueChange={setUntilDone}
                   trackColor={{ true: p.accent }}
                 />
@@ -911,16 +979,23 @@ export default function App() {
                   />
                 </>
               )}
-              <TouchableOpacity onPress={save} style={s.primary}>
-                <Text style={s.primaryText}>Сохранить задачу</Text>
-              </TouchableOpacity>
-              <Text style={s.note}>
-                Повтор до выполнения планируется ограниченной серией из 24
-                уведомлений от даты и времени начала задачи.
-              </Text>
+              {reminder && untilDone && (
+                <Text style={s.note}>
+                  Повтор до выполнения планируется ограниченной серией из 24
+                  уведомлений от даты и времени начала задачи.
+                </Text>
+              )}
             </ScrollView>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Сохранить задачу"
+              onPress={save}
+              style={s.primary}
+            >
+              <Text style={s.primaryText}>Сохранить задачу</Text>
+            </TouchableOpacity>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );
@@ -1195,7 +1270,7 @@ function styles(p) {
       justifyContent: "flex-end",
     },
     sheet: {
-      maxHeight: "94%",
+      height: "94%",
       backgroundColor: p.panel,
       borderTopLeftRadius: 26,
       borderTopRightRadius: 26,

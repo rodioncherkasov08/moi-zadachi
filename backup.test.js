@@ -45,3 +45,37 @@ test("Повреждённая копия и неподдерживаемые д
   ])
     assert.throws(() => readBackup(bad, []));
 });
+
+const { openLocal, KEY } = require("./backup");
+test("Одна повреждённая задача не блокирует добавление, исходные данные сохранены", async () => {
+  const legacy = { title: "Ранее", id: 42, time: "11:00", date: task.date };
+  const raw = JSON.stringify({ tasks: [task, null, legacy], dark: false });
+  const copies = new Map();
+  const local = await openLocal(raw, null, {
+    setItem: (key, value) => copies.set(key, value),
+  });
+  assert.equal(copies.size, 1);
+  assert.equal(copies.has(KEY), false);
+  assert.deepEqual([...copies.values()], [raw]);
+  assert.equal(local.skipped, true);
+  assert.equal(local.dark, false);
+  assert.equal(local.tasks[1].id, "42");
+  assert.equal(local.tasks[1].weekday, 0);
+  local.tasks.push({ ...task, id: "new" });
+  assert.deepEqual(
+    loadLocal(JSON.stringify(local), null).tasks.map((t) => t.id),
+    ["a", "42", "new"],
+  );
+});
+test("При ошибке создания копии исходные записи не перезаписываются", async () => {
+  await assert.rejects(
+    openLocal("{", "dark", {
+      setItem: async () => {
+        throw new Error("storage full");
+      },
+    }),
+    /storage full/,
+  );
+  const local = await openLocal(JSON.stringify({ tasks: [task] }), null, {});
+  assert.deepEqual(local.tasks, [task]);
+});

@@ -28,7 +28,16 @@ function summary(tasks, date) {
 }
 
 function formatTimeInput(value) {
-  const digits = value.replace(/\D/g, "").slice(0, 4);
+  let digits = value.replace(/\D/g, "").slice(0, 4);
+  // A single-digit hour like 9:30 or 930 cannot start a 24-hour pair.
+  if (
+    /^\d:/.test(value) ||
+    (digits.length >= 2 &&
+      Number(digits.slice(0, 2)) > 23 &&
+      digits.length <= 3 &&
+      digits[0] !== "2")
+  )
+    digits = "0" + digits;
   return digits.length <= 2
     ? digits
     : digits.slice(0, 2) + ":" + digits.slice(2);
@@ -65,6 +74,13 @@ function shiftDay(day, offset) {
   return next;
 }
 
+function firstTaskDay(selected, repeat) {
+  const weekday = selected.getDay();
+  if (repeat === "weekdays" && (weekday === 0 || weekday === 6))
+    return shiftDay(selected, weekday === 6 ? 2 : 1);
+  return selected;
+}
+
 const rank = { urgent: 0, high: 1, normal: 2, low: 3 };
 function dayTasks(tasks, date, filter) {
   return tasks
@@ -81,6 +97,7 @@ function dayTasks(tasks, date, filter) {
 }
 
 module.exports = {
+  firstTaskDay,
   mondayIndex,
   shiftDay,
   dayTasks,

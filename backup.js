@@ -40,6 +40,49 @@ function loadLocal(raw, theme) {
     dark: theme === null ? saved.dark !== false : theme === "dark",
   };
 }
+// Keep strict validation for file imports. Only repair the local list, and
+// preserve the original bytes before allowing the first write to its key.
+async function openLocal(raw, theme, storage) {
+  try {
+    return loadLocal(raw, theme);
+  } catch {
+    let saved;
+    try {
+      saved = JSON.parse(raw);
+    } catch {
+      saved = null;
+    }
+    const rows = Array.isArray(saved) ? saved : saved?.tasks;
+    const tasks = [];
+    let skipped = !Array.isArray(rows);
+    for (const row of Array.isArray(rows) ? rows : []) {
+      try {
+        tasks.push(
+          validate({
+            repeat: "once",
+            category: "personal",
+            priority: "normal",
+            weekday: new Date(row.date + "T12:00:00").getDay(),
+            mins: 30,
+            doneDates: [],
+            reminder: false,
+            untilDone: false,
+            ...row,
+            id: typeof row.id === "number" ? String(row.id) : row.id,
+          }),
+        );
+      } catch {
+        skipped = true;
+      }
+    }
+    await storage.setItem(KEY + ".recovery." + Date.now(), raw);
+    return {
+      tasks,
+      dark: theme === null ? saved?.dark !== false : theme === "dark",
+      skipped,
+    };
+  }
+}
 function exportTasks(tasks) {
   return JSON.stringify({
     format: "Richday",
@@ -66,4 +109,4 @@ function readBackup(raw, current) {
   }
   return fresh;
 }
-module.exports = { KEY, loadLocal, exportTasks, readBackup };
+module.exports = { KEY, openLocal, loadLocal, exportTasks, readBackup };

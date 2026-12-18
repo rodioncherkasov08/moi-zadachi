@@ -3,7 +3,7 @@
     "name": "Richday",
     "slug": "richday",
     "icon": "./assets/richday.png",
-    "version": "3.2.0",
+    "version": "3.2.1",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
@@ -18,7 +18,7 @@
     ],
     "android": {
       "package": "com.rodion.moi_zadachi",
-      "versionCode": 12
+      "versionCode": 13
     },
     "ios": {
       "bundleIdentifier": "com.rodion.moi_zadachi"

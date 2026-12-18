@@ -9,13 +9,23 @@ import {
 } from "react-native";
 import { quickEntry, suggestedTime } from "./planner";
 
-export default function QuickAdd({ date, isToday, onAdd, disabled, p, s }) {
-  const [draft, setDraft] = useState("");
+export default function QuickAdd({
+  date,
+  isToday,
+  draft,
+  setDraft,
+  onOpen,
+  onAdd,
+  disabled,
+  p,
+  s,
+}) {
   const [fallback, setFallback] = useState(() => suggestedTime(isToday));
   useEffect(() => setFallback(suggestedTime(isToday)), [date, isToday]);
   const entry = quickEntry(draft, fallback);
   function submit() {
-    if (disabled || !draft.trim()) return;
+    if (disabled) return;
+    if (!draft.trim()) return onOpen();
     if (!entry)
       return Alert.alert("Проверь время", "Укажи время от 00:00 до 23:59.");
     onAdd({
@@ -31,7 +41,6 @@ export default function QuickAdd({ date, isToday, onAdd, disabled, p, s }) {
       reminder: false,
       untilDone: false,
     });
-    setDraft("");
     Keyboard.dismiss();
   }
   return (
@@ -54,7 +63,7 @@ export default function QuickAdd({ date, isToday, onAdd, disabled, p, s }) {
         />
         <TouchableOpacity
           accessibilityLabel="Быстро добавить"
-          disabled={disabled || !draft.trim()}
+          disabled={disabled}
           onPress={submit}
           style={[
             s.add,

@@ -50,6 +50,7 @@ adb shell pidof "$app"
 adb exec-out screencap -p > richday-home-light.png
 
 # Exercise guest entry with no authentication, then check local persistence.
+focus_title() {
 read -r x y < <(python3 - <<'PY'
 import re
 import xml.etree.ElementTree as ET
@@ -60,6 +61,8 @@ PY
 )
 adb shell input tap "$x" "$y"
 sleep 2
+}
+focus_title
 adb shell input text 'Walk%s18:30'
 sleep 1
 adb shell input keyevent KEYCODE_ENTER
@@ -95,3 +98,47 @@ grep -q 'День свободен' window.xml
 tap_control 'Вернуться к сегодняшнему дню'
 grep -q 'Walk' window.xml
 echo "Guest week navigation OK"
+
+# Save a task without scrolling or dismissing the keyboard first.
+adb shell settings put secure show_ime_with_hard_keyboard 1
+tap_control 'Добавить задачу'
+grep -q 'Новая задача' window.xml
+focus_title
+adb shell input text 'ReadBook'
+sleep 1
+adb shell uiautomator dump /sdcard/window.xml
+adb shell cat /sdcard/window.xml > window.xml
+grep -q 'ReadBook' window.xml
+adb exec-out screencap -p > richday-home-form.png
+tap_control 'Сохранить задачу'
+grep -q 'Richday' window.xml
+echo "Full task form submitted"
+
+# Test the small plus with actual text as well as the Enter test above.
+sleep 3
+adb shell uiautomator dump /sdcard/window.xml
+adb shell cat /sdcard/window.xml > window.xml
+focus_title
+adb shell input text 'NewTask%s14:45'
+sleep 1
+adb shell uiautomator dump /sdcard/window.xml
+adb shell cat /sdcard/window.xml > window.xml
+tap_control 'Быстро добавить'
+sleep 3
+adb shell am force-stop "$app"
+adb shell am start -W -n "$app/.MainActivity"
+sleep 6
+adb shell uiautomator dump /sdcard/window.xml
+adb shell cat /sdcard/window.xml > window.xml
+cp window.xml after-restart.xml
+read -r width height < <(adb shell wm size | tail -1 | grep -oE '[0-9]+x[0-9]+' | tr x ' ')
+adb shell input swipe "$((width/2))" "$((height*4/5))" "$((width/2))" "$((height/4))" 450
+sleep 2
+adb shell uiautomator dump /sdcard/window.xml
+adb shell cat /sdcard/window.xml > window.xml
+cat window.xml >> after-restart.xml
+for expected in Walk ReadBook NewTask '14:45 · Один раз'; do
+  grep -q "$expected" after-restart.xml
+done
+adb exec-out screencap -p > richday-home-tasks.png
+echo "Quick plus and full form persisted after restart"
