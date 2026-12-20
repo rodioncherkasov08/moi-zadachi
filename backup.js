@@ -6,6 +6,22 @@ function validDate(date) {
   const d = new Date(date + "T12:00:00Z");
   return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === date;
 }
+function validChecklist(items) {
+  return (
+    Array.isArray(items) &&
+    items.every(
+      (item) =>
+        item &&
+        typeof item.id === "string" &&
+        item.id &&
+        typeof item.title === "string" &&
+        item.title.trim() &&
+        Array.isArray(item.doneDates) &&
+        item.doneDates.every(validDate),
+    ) &&
+    new Set(items.map((item) => item.id)).size === items.length
+  );
+}
 function validate(task) {
   if (
     !task ||
@@ -16,7 +32,19 @@ function validate(task) {
     !validDate(task.date) ||
     typeof task.time !== "string" ||
     !/^([01]\d|2[0-3]):[0-5]\d$/.test(task.time) ||
-    !["daily", "weekdays", "weekly", "custom", "once"].includes(task.repeat) ||
+    !["daily", "weekdays", "weekly", "custom", "once", "days"].includes(
+      task.repeat,
+    ) ||
+    (task.repeat === "days" &&
+      (!Array.isArray(task.weekdays) ||
+        task.weekdays.length === 0 ||
+        task.weekdays.length > 7 ||
+        !task.weekdays.every(
+          (day) => Number.isInteger(day) && day >= 0 && day <= 6,
+        ) ||
+        new Set(task.weekdays).size !== task.weekdays.length ||
+        typeof task.everyWeek !== "boolean")) ||
+    (task.subtasks !== undefined && !validChecklist(task.subtasks)) ||
     !["personal", "work", "study", "health", "home"].includes(task.category) ||
     !["low", "normal", "high", "urgent"].includes(task.priority) ||
     !Array.isArray(task.doneDates) ||

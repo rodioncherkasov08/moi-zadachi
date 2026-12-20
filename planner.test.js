@@ -99,3 +99,84 @@ test("Время можно ввести без начального нуля", 
   assert.equal(formatTimeInput("23:59"), "23:59");
   assert.equal(formatTimeInput("24:00"), "24:00");
 });
+
+const {
+  buildSchedule,
+  toggleCheck,
+  checklistFields,
+  scheduleLabel,
+  selectedDays,
+  localKey,
+} = require("./planner");
+test("Пн, Вт, Пт с повтором и без него, переход через Новый год", () => {
+  for (const weekly of [false, true]) {
+    const { fields, start } = buildSchedule(
+      new Date(2025, 11, 31, 12),
+      [2, 5, 1],
+      weekly,
+    );
+    assert.equal(localKey(start), "2026-01-02");
+    assert.equal(
+      scheduleLabel(fields),
+      "Пн, Вт, Пт · " + (weekly ? "Каждую неделю" : "По одному разу"),
+    );
+    assert.deepEqual(selectedDays(fields), [1, 2, 5]);
+    for (const day of ["2026-01-02", "2026-01-05", "2026-01-06"])
+      assert.ok(occurs(fields, day));
+    for (const day of ["2025-12-30", "2026-01-04", "2026-01-07"])
+      assert.ok(!occurs(fields, day));
+    assert.equal(occurs(fields, "2026-01-09"), weekly);
+    assert.deepEqual(
+      buildSchedule(new Date(2026, 0, 6, 12), [5, 2, 1], weekly, false, fields)
+        .fields,
+      fields,
+    );
+  }
+});
+test("Любая комбинация дней, смена времени и одиночные повторы", () => {
+  for (let n = 1; n < 128; n++) {
+    const days = [1, 2, 3, 4, 5, 6, 0].filter((d) => n & (1 << d));
+    for (const weekly of [false, true]) {
+      const selected = new Date(2026, 2, 6, 12);
+      const { fields } = buildSchedule(selected, days, weekly);
+      for (let offset = 0; offset < 21; offset++) {
+        const d = shiftDay(selected, offset);
+        assert.equal(
+          occurs(fields, localKey(d)),
+          days.includes(d.getDay()) && (weekly || offset < 7),
+        );
+      }
+    }
+  }
+  assert.throws(() => buildSchedule(new Date(), [], true));
+});
+test("Галочки и общий прогресс независимы для разных дней", () => {
+  const base = {
+    date,
+    repeat: "daily",
+    time: "12:00",
+    ...checklistFields(
+      ["один", "два", " "].map((title, i) => ({
+        title,
+        id: String(i),
+        doneDates: [],
+      })),
+      [],
+      date,
+    ),
+  };
+  assert.equal(base.subtasks.length, 2);
+  const a = toggleCheck(base, date, "0"),
+    b = toggleCheck(a, date, "1");
+  assert.equal(summary([a], date).percent, 0);
+  assert.equal(summary([b], date).percent, 100);
+  const tomorrow = "2026-01-06";
+  assert.equal(summary([b], tomorrow).percent, 0);
+  const c = toggleCheck(b, tomorrow);
+  assert.ok(c.subtasks.every((row) => row.doneDates.length === 2));
+  const d = toggleCheck(c, date, "0");
+  assert.deepEqual(d.doneDates, [tomorrow]);
+  assert.deepEqual(d.subtasks[1].doneDates, [date, tomorrow]);
+  assert.deepEqual(toggleCheck(c, tomorrow), b);
+  assert.deepEqual(base.subtasks[0].doneDates, []);
+});

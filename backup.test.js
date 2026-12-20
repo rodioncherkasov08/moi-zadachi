@@ -79,3 +79,29 @@ test("При ошибке создания копии исходные запи�
   const local = await openLocal(JSON.stringify({ tasks: [task] }), null, {});
   assert.deepEqual(local.tasks, [task]);
 });
+
+test("Выбранные дни и подзадачи сохраняются в копии вместе с отметками", () => {
+  const data = {
+    ...task,
+    repeat: "days",
+    everyWeek: true,
+    weekdays: [1, 2, 5],
+    subtasks: [{ id: "x", title: "Книга", doneDates: ["2026-03-16"] }],
+  };
+  const text = exportTasks([data]);
+  assert.deepEqual(readBackup(text, []), [
+    { ...data, reminder: false, untilDone: false },
+  ]);
+  for (const malformed of [
+    { weekdays: [] },
+    { weekdays: [1, 1] },
+    { weekdays: [7] },
+    { everyWeek: null },
+    { subtasks: [{}] },
+    { subtasks: [...data.subtasks, ...data.subtasks] },
+  ]) {
+    const file = JSON.parse(text);
+    Object.assign(file.tasks[0], malformed);
+    assert.throws(() => readBackup(JSON.stringify(file), []));
+  }
+});

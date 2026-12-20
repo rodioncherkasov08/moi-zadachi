@@ -1,8 +1,14 @@
+import { DayPicker, ChecklistEditor, Checklist } from "./TaskOptions";
 import QuickAdd from "./QuickAdd";
 import {
   formatTimeInput,
   quickEntry,
-  firstTaskDay,
+  selectedDays,
+  buildSchedule,
+  checklistFields,
+  toggleCheck,
+  scheduleLabel,
+  localKey,
   suggestedTime,
   occurs,
   summary,
@@ -54,13 +60,6 @@ const PRIS = [
   ["high", "Высокий", "#FB923C"],
   ["urgent", "Срочный", "#F43F5E"],
 ];
-const REPS = [
-  ["daily", "Каждый день"],
-  ["weekdays", "По будням"],
-  ["weekly", "Раз в неделю"],
-  ["custom", "Интервал"],
-  ["once", "Один раз"],
-];
 const pad = (n) => String(n).padStart(2, "0"),
   key = (d) =>
     `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
@@ -89,7 +88,10 @@ export default function App() {
   const [draft, setDraft] = useState("");
   const [title, setTitle] = useState(""),
     [time, setTime] = useState("09:00"),
-    [repeat, setRepeat] = useState("daily"),
+    [days, setDays] = useState([]),
+    [everyWeek, setEveryWeek] = useState(false),
+    [interval, setIntervalMode] = useState(false),
+    [items, setItems] = useState([]),
     [mins, setMins] = useState("30"),
     [reminder, setReminder] = useState(true),
     [untilDone, setUntilDone] = useState(true),
@@ -97,6 +99,12 @@ export default function App() {
     [priority, setPriority] = useState("normal"),
     [dark, setDark] = useState(true),
     [filter, setFilter] = useState("all");
+  const multiDay = !interval && days.length > 1;
+  const canRepeatAlert =
+    !multiDay ||
+    (everyWeek &&
+      (days.length === 7 ||
+        (days.length === 5 && !days.includes(0) && !days.includes(6))));
   const p = dark
     ? {
         background: ["#382B50", "#1C1D33", "#142830", "#302039"],
@@ -243,7 +251,32 @@ export default function App() {
         data: { taskId: t.id },
       };
     try {
-      if (t.untilDone) {
+      if (t.repeat === "days") {
+        for (const day of t.weekdays) {
+          const start = new Date(t.date + "T" + t.time + ":00");
+          const when = shiftDay(start, (day - start.getDay() + 7) % 7);
+          if (
+            !t.everyWeek &&
+            (when <= Date.now() || t.doneDates.includes(localKey(when)))
+          )
+            continue;
+          const trigger = t.everyWeek
+            ? {
+                type: Notifications.SchedulableTriggerInputTypes.WEEKLY,
+                weekday: day + 1,
+                hour: h,
+                minute: m,
+              }
+            : {
+                type: Notifications.SchedulableTriggerInputTypes.DATE,
+                date: when,
+              };
+          await Notifications.scheduleNotificationAsync({
+            content,
+            trigger: { ...trigger, channelId: "task-reminders" },
+          });
+        }
+      } else if (t.untilDone) {
         let n = Math.max(5, Math.min(10080, +t.mins || 30));
         for (let i = 0; i < 24; i++) {
           let d = new Date(
@@ -326,7 +359,10 @@ export default function App() {
     setEdit(null);
     setTitle(entry?.title ?? draft.trim());
     setTime(entry?.time ?? fallback);
-    setRepeat("once");
+    setDays([selected.getDay()]);
+    setEveryWeek(false);
+    setIntervalMode(false);
+    setItems([]);
     setMins("30");
     setReminder(false);
     setUntilDone(false);
@@ -338,7 +374,10 @@ export default function App() {
     setEdit(t);
     setTitle(t.title);
     setTime(t.time);
-    setRepeat(t.repeat);
+    setDays(selectedDays(t));
+    setEveryWeek(t.repeat === "days" ? t.everyWeek : t.repeat !== "once");
+    setIntervalMode(t.repeat === "custom");
+    setItems(t.subtasks || []);
     setMins(String(t.mins || 30));
     setReminder(t.reminder);
     setUntilDone(t.untilDone);
@@ -359,31 +398,37 @@ export default function App() {
     if (!/^([01]\d|2[0-3]):([0-5]\d)$/.test(time))
       return Alert.alert("Время", "Введите время как 09:00.");
     if (
-      (repeat === "custom" || (reminder && untilDone)) &&
+      (interval || (canRepeatAlert && reminder && untilDone)) &&
       (!Number.isInteger(+mins) || +mins < 5 || +mins > 10080)
     )
       return Alert.alert("Интервал", "Введите от 5 до 10080 минут.");
-    const start = edit ? selected : firstTaskDay(selected, repeat);
+    if (!interval && !days.length)
+      return Alert.alert("Выбери хотя бы один день недели");
+    const { start, fields } = buildSchedule(
+      selected,
+      days,
+      everyWeek,
+      interval,
+      edit,
+    );
     const t = {
       id: edit?.id || `${Date.now()}-${Math.random()}`,
       title: title.trim(),
       time,
-      repeat,
+      ...fields,
       mins: +mins || 30,
       reminder,
-      untilDone: reminder && untilDone,
+      untilDone: canRepeatAlert && reminder && untilDone,
       category,
       priority,
-      date: edit?.date || key(start),
-      weekday: edit?.weekday ?? start.getDay(),
-      doneDates: edit?.doneDates || [],
+      ...checklistFields(items, edit?.doneDates || [], key(start)),
     };
+    if (key(start) !== date) choose(start);
     if (edit) {
       setTasks((a) => a.map((x) => (x.id === t.id ? t : x)));
       setFilter("all");
       setScreen("tasks");
     } else {
-      if (t.date !== date) choose(start);
       addTask(t);
     }
     Keyboard.dismiss();
@@ -406,44 +451,47 @@ export default function App() {
       Alert.alert("Задача сохранена", "Не удалось настроить напоминание.");
     }
   }
-  async function toggle(t) {
-    let was = done.has(t.id);
-    setTasks((a) =>
-      a.map((x) =>
-        x.id !== t.id
-          ? x
-          : {
-              ...x,
-              doneDates: was
-                ? (x.doneDates || []).filter((d) => d !== date)
-                : [...(x.doneDates || []), date],
-            },
-      ),
+  async function toggle(t, itemId) {
+    const next = toggleCheck(t, date, itemId);
+    setTasks((tasks) =>
+      tasks.map((x) => (x.id === t.id ? toggleCheck(x, date, itemId) : x)),
     );
-    if (!t.reminder) return;
-    if (!was && (t.untilDone || t.repeat === "once")) await cancel(t.id);
-    else if (was && (t.untilDone || t.repeat === "once"))
-      await schedule({
-        ...t,
-        doneDates: t.doneDates.filter((d) => d !== date),
-      });
+    if (
+      !t.reminder ||
+      next.doneDates.includes(date) === t.doneDates.includes(date)
+    )
+      return;
+    try {
+      if (t.repeat === "days" && !t.everyWeek) await schedule(next);
+      else if (t.untilDone || t.repeat === "once") {
+        if (next.doneDates.includes(date)) await cancel(t.id);
+        else await schedule(next);
+      }
+    } catch (error) {
+      console.warn(error);
+    }
   }
   function remove(t) {
-    Alert.alert("Удалить задачу?", t.title, [
-      { text: "Отмена", style: "cancel" },
-      {
-        text: "Удалить",
-        style: "destructive",
-        onPress: async () => {
-          await cancel(t.id);
-          setTasks((a) => a.filter((x) => x.id !== t.id));
+    Alert.alert(
+      t.repeat === "once"
+        ? "Удалить задачу?"
+        : "Удалить задачу и все её повторы?",
+      t.title,
+      [
+        { text: "Отмена", style: "cancel" },
+        {
+          text: "Удалить",
+          style: "destructive",
+          onPress: async () => {
+            await cancel(t.id);
+            setTasks((a) => a.filter((x) => x.id !== t.id));
+          },
         },
-      },
-    ]);
+      ],
+    );
   }
   const cat = (id) => CATS.find((x) => x[0] === id) || CATS[0],
-    pri = (id) => PRIS.find((x) => x[0] === id) || PRIS[1],
-    rep = (id) => REPS.find((x) => x[0] === id)?.[1] || id;
+    pri = (id) => PRIS.find((x) => x[0] === id) || PRIS[1];
   return (
     <SafeAreaView style={s.safe}>
       <LinearGradient
@@ -769,48 +817,70 @@ export default function App() {
                 q = pri(t.priority),
                 d = done.has(t.id);
               return (
-                <TouchableOpacity
-                  key={t.id}
-                  activeOpacity={0.9}
-                  onPress={() => editTask(t)}
-                  style={[s.task, d && s.taskDone]}
-                >
-                  <TouchableOpacity
-                    onPress={() => toggle(t)}
-                    style={[s.check, d && s.checkOn]}
-                  >
-                    <Text style={s.checkText}>{d ? "✓" : ""}</Text>
-                  </TouchableOpacity>
-                  <View style={[s.bar, { backgroundColor: c[2] }]} />
-                  <View style={s.taskBody}>
-                    <View style={s.titleRow}>
-                      <Text style={[s.taskTitle, d && s.strike]}>
-                        {t.title}
-                      </Text>
-                      <View
-                        style={[s.priorityDot, { backgroundColor: q[2] }]}
-                      />
-                    </View>
-                    <Text style={s.meta}>
-                      {t.time} · {rep(t.repeat)}
-                      {t.repeat === "custom" ? ` · ${t.mins} мин` : ""}
-                    </Text>
-                    <View style={s.badges}>
-                      <View style={[s.badge, { backgroundColor: c[2] + "22" }]}>
-                        <Text style={[s.badgeText, { color: c[2] }]}>
-                          {c[1]}
+                <View key={t.id} style={[s.task, d && s.taskDone]}>
+                  <View style={s.row}>
+                    <TouchableOpacity
+                      accessibilityLabel={"Задача " + t.title}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: d }}
+                      hitSlop={8}
+                      onPress={() => toggle(t)}
+                      style={[s.check, d && s.checkOn]}
+                    >
+                      <Text style={s.checkText}>{d ? "✓" : ""}</Text>
+                    </TouchableOpacity>
+                    <View style={[s.bar, { backgroundColor: c[2] }]} />
+                    <TouchableOpacity
+                      accessibilityLabel={
+                        "Изменить " +
+                        t.title +
+                        ", " +
+                        t.time +
+                        " · " +
+                        scheduleLabel(t)
+                      }
+                      style={s.taskBody}
+                      activeOpacity={0.9}
+                      onPress={() => editTask(t)}
+                    >
+                      <View style={s.titleRow}>
+                        <Text style={[s.taskTitle, d && s.strike]}>
+                          {t.title}
                         </Text>
+                        <View
+                          style={[s.priorityDot, { backgroundColor: q[2] }]}
+                        />
                       </View>
-                      <Text style={[s.priText, { color: q[2] }]}>{q[1]}</Text>
-                      {t.reminder && (
-                        <Text style={s.bell}>{t.untilDone ? "🔁" : "🔔"}</Text>
-                      )}
-                    </View>
+                      <Text style={s.meta}>
+                        {t.time} · {scheduleLabel(t)}
+                        {t.repeat === "custom" ? ` · ${t.mins} мин` : ""}
+                      </Text>
+                      <View style={s.badges}>
+                        <View
+                          style={[s.badge, { backgroundColor: c[2] + "22" }]}
+                        >
+                          <Text style={[s.badgeText, { color: c[2] }]}>
+                            {c[1]}
+                          </Text>
+                        </View>
+                        <Text style={[s.priText, { color: q[2] }]}>{q[1]}</Text>
+                        {t.reminder && (
+                          <Text style={s.bell}>
+                            {t.untilDone ? "🔁" : "🔔"}
+                          </Text>
+                        )}
+                      </View>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      accessibilityLabel={"Удалить " + t.title}
+                      onPress={() => remove(t)}
+                      style={s.remove}
+                    >
+                      <Text style={s.removeText}>×</Text>
+                    </TouchableOpacity>
                   </View>
-                  <TouchableOpacity onPress={() => remove(t)} style={s.remove}>
-                    <Text style={s.removeText}>×</Text>
-                  </TouchableOpacity>
-                </TouchableOpacity>
+                  <Checklist task={t} date={date} toggle={toggle} p={p} s={s} />
+                </View>
               );
             })
           )}
@@ -862,23 +932,20 @@ export default function App() {
                 maxLength={5}
                 style={s.input}
               />
-              <Text style={s.field}>ПОВТОР</Text>
-              <View style={s.options}>
-                {REPS.map((x) => (
-                  <TouchableOpacity
-                    key={x[0]}
-                    onPress={() => setRepeat(x[0])}
-                    style={[s.option, repeat === x[0] && s.optionOn]}
-                  >
-                    <Text
-                      style={[s.optionText, repeat === x[0] && s.optionTextOn]}
-                    >
-                      {x[1]}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-              {repeat === "custom" && (
+              <DayPicker
+                {...{
+                  days,
+                  setDays,
+                  everyWeek,
+                  setEveryWeek,
+                  interval,
+                  setIntervalMode,
+                  selected,
+                  p,
+                  s,
+                }}
+              />
+              {interval && (
                 <>
                   <Text style={s.field}>ИНТЕРВАЛ В МИНУТАХ (5–10080)</Text>
                   <TextInput
@@ -889,6 +956,7 @@ export default function App() {
                   />
                 </>
               )}
+              <ChecklistEditor items={items} setItems={setItems} p={p} s={s} />
               <Text style={s.field}>ЦВЕТНАЯ КАТЕГОРИЯ</Text>
               <View style={s.options}>
                 {CATS.map((x) => (
@@ -952,21 +1020,23 @@ export default function App() {
                   trackColor={{ true: p.accent }}
                 />
               </View>
-              <View style={s.switchRow}>
-                <View style={s.switchCopy}>
-                  <Text style={s.switchTitle}>Повторять до выполнения</Text>
-                  <Text style={s.switchSub}>
-                    Повтор через указанный интервал
-                  </Text>
+              {canRepeatAlert && (
+                <View style={s.switchRow}>
+                  <View style={s.switchCopy}>
+                    <Text style={s.switchTitle}>Повторять до выполнения</Text>
+                    <Text style={s.switchSub}>
+                      Повтор через указанный интервал
+                    </Text>
+                  </View>
+                  <Switch
+                    disabled={!reminder}
+                    value={reminder && untilDone}
+                    onValueChange={setUntilDone}
+                    trackColor={{ true: p.accent }}
+                  />
                 </View>
-                <Switch
-                  disabled={!reminder}
-                  value={reminder && untilDone}
-                  onValueChange={setUntilDone}
-                  trackColor={{ true: p.accent }}
-                />
-              </View>
-              {reminder && untilDone && repeat !== "custom" && (
+              )}
+              {canRepeatAlert && reminder && untilDone && !interval && (
                 <>
                   <Text style={s.field}>
                     ИНТЕРВАЛ ПОВТОРА В МИНУТАХ (5–10080)
@@ -979,7 +1049,7 @@ export default function App() {
                   />
                 </>
               )}
-              {reminder && untilDone && (
+              {canRepeatAlert && reminder && untilDone && (
                 <Text style={s.note}>
                   Повтор до выполнения планируется ограниченной серией из 24
                   уведомлений от даты и времени начала задачи.
@@ -1199,8 +1269,6 @@ function styles(p) {
     filterTextOn: { color: "#101426" },
     list: { paddingHorizontal: 18, paddingBottom: 25, flexGrow: 1 },
     task: {
-      flexDirection: "row",
-      alignItems: "center",
       backgroundColor: p.panel,
       borderRadius: 16,
       padding: 12,

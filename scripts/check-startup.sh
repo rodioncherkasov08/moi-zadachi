@@ -142,3 +142,60 @@ for expected in Walk ReadBook NewTask '14:45 · Один раз'; do
 done
 adb exec-out screencap -p > richday-home-tasks.png
 echo "Quick plus and full form persisted after restart"
+
+# Use an empty week so sorting and the current weekday cannot hide the checklist.
+dump_ui() {
+  sleep 1
+  adb shell uiautomator dump /sdcard/window.xml
+  adb shell cat /sdcard/window.xml > window.xml
+}
+adb shell am force-stop "$app"
+adb shell am start -W -n "$app/.MainActivity"
+sleep 5
+dump_ui
+tap_control 'Следующая неделя'
+tap_control 'Добавить задачу'
+focus_title
+adb shell input text 'Study'
+sleep 1
+adb shell input keyevent KEYCODE_BACK
+dump_ui
+tap_control 'Каждый день'
+for day in Ср Чт Сб Вс; do tap_control "День $day"; done
+tap_control 'Добавить подзадачу'
+sleep 1
+adb shell input text 'Book'
+sleep 1
+adb shell input keyevent KEYCODE_BACK
+dump_ui
+grep -q 'Book' window.xml
+adb exec-out screencap -p > richday-home-days.png
+tap_control 'Сохранить задачу'
+sleep 3
+dump_ui
+grep -q 'Пн, Вт, Пт' window.xml
+if ! grep -q 'Пункт Book' window.xml; then
+  adb shell input swipe "$((width/2))" "$((height*4/5))" "$((width/2))" "$((height/2))" 450
+  dump_ui
+fi
+tap_control 'Пункт Book'
+adb exec-out screencap -p > richday-home-checklist.png
+assert_checked() {
+  python3 - "$1" <<'PY'
+import sys, xml.etree.ElementTree as ET
+nodes = list(ET.parse("window.xml").iter("node"))
+for label in ("Пункт Book","Задача Study"):
+    node = next(n for n in nodes if n.get("content-desc")==label)
+    assert node.get("checked")==sys.argv[1],(label,node.get("checked"))
+PY
+}
+assert_checked true
+adb shell input swipe "$((width/2))" "$((height/3))" "$((width/2))" "$((height*4/5))" 400
+dump_ui
+tap_control 'Следующая неделя'
+if ! grep -q 'Пункт Book' window.xml; then
+  adb shell input swipe "$((width/2))" "$((height*4/5))" "$((width/2))" "$((height/2))" 450
+  dump_ui
+fi
+assert_checked false
+echo "Custom weekdays, checklist completion and next week OK"
