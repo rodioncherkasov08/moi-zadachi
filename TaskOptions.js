@@ -1,6 +1,6 @@
 import React from "react";
 import { View, Text, TextInput, TouchableOpacity, Switch } from "react-native";
-import { WEEK, DAY_NAMES, pickDay, nextChosenDay } from "./planner";
+import { WEEK, DAY_NAMES, pickDay, nextChosenDay, localKey } from "./planner";
 
 export function DayPicker({
   days,
@@ -10,13 +10,21 @@ export function DayPicker({
   interval,
   setIntervalMode,
   selected,
+  choice,
+  setKeepCalendar,
+  time,
   p,
   s,
 }) {
-  const first = days.length ? nextChosenDay(selected, days) : null;
+  const first = days.length ? nextChosenDay(choice.base, days) : null;
+  const stamp = (d) => localKey(d).split("-").reverse().slice(0, 2).join(".");
   const dateText = first
-    ? first.getDate() + "." + String(first.getMonth() + 1).padStart(2, "0")
-    : "";
+    ? (localKey(first) === localKey(new Date())
+        ? "Сегодня"
+        : DAY_NAMES[first.getDay()] + " " + stamp(first)) +
+      ", " +
+      time
+    : "Выбери хотя бы один день";
   return (
     <>
       <Text style={s.field}>ДНИ НЕДЕЛИ</Text>
@@ -79,18 +87,43 @@ export function DayPicker({
           </TouchableOpacity>
         ))}
       </View>
+      {choice.canChoose && (
+        <View style={[s.options, { marginTop: 8 }]}>
+          {[
+            [false, "С сегодняшнего дня"],
+            [true, "С " + stamp(selected)],
+          ].map(([calendar, label]) => (
+            <TouchableOpacity
+              key={label}
+              accessibilityLabel={
+                calendar ? "Начать с даты календаря" : "Начать сегодня"
+              }
+              accessibilityRole="button"
+              accessibilityState={{ selected: calendar !== choice.fromToday }}
+              onPress={() => setKeepCalendar(calendar)}
+              style={[s.option, calendar !== choice.fromToday && s.optionOn]}
+            >
+              <Text
+                style={[
+                  s.optionText,
+                  calendar !== choice.fromToday && s.optionTextOn,
+                ]}
+              >
+                {label}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
       {!interval && (
         <View style={s.switchRow}>
           <View style={s.switchCopy}>
             <Text style={s.switchTitle}>Повторять каждую неделю</Text>
-            <Text style={s.switchSub}>
-              {!first
-                ? "Выбери хотя бы один день"
-                : (everyWeek
-                    ? "Начиная с "
-                    : days.length > 1
-                      ? "По одному разу с "
-                      : "Один раз, ") + dateText}
+            <Text
+              accessibilityLiveRegion="polite"
+              style={[s.switchSub, { fontSize: 12, color: p.text }]}
+            >
+              {dateText}
             </Text>
           </View>
           <Switch

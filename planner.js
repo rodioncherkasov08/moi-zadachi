@@ -37,6 +37,17 @@ function nextChosenDay(start, days) {
   }
   throw new Error("Некорректный день недели");
 }
+// The displayed week is a browsing position. When today's weekday is
+// checked, start today unless the user explicitly keeps the calendar date.
+function startChoice(selected, days, interval, keepCalendar, now = new Date()) {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12);
+  const canChoose =
+    !interval &&
+    days.includes(today.getDay()) &&
+    localKey(selected) !== localKey(today);
+  const fromToday = canChoose && !keepCalendar;
+  return { canChoose, fromToday, base: fromToday ? today : selected };
+}
 function buildSchedule(
   selected,
   days,
@@ -222,6 +233,7 @@ function dayTasks(tasks, date, filter) {
 }
 
 module.exports = {
+  startChoice,
   WEEK,
   DAY_NAMES,
   selectedDays,

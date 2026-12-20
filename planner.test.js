@@ -180,3 +180,57 @@ test("Галочки и общий прогресс независимы для 
   assert.deepEqual(toggleCheck(c, tomorrow), b);
   assert.deepEqual(base.subtasks[0].doneDates, []);
 });
+
+const { startChoice } = require("./planner");
+test("Понедельник 14:55 — задача на 15:00 начинается сегодня, даже если открыта следующая неделя", () => {
+  const now = new Date(2026, 0, 5, 14, 55);
+  for (const offset of [0, 1, 7, 14, -7]) {
+    const selected = shiftDay(now, offset);
+    for (const days of [
+      [1],
+      [1, 2, 5],
+      [1, 2, 3, 4, 5],
+      [1, 2, 3, 4, 5, 6, 0],
+    ]) {
+      for (const weekly of [true, false]) {
+        const { base } = startChoice(selected, days, false, false, now);
+        const { fields } = buildSchedule(base, days, weekly);
+        const task = {
+          ...fields,
+          title: "Чтение",
+          time: "15:00",
+          doneDates: [],
+        };
+        assert.equal(task.date, "2026-01-05");
+        assert.equal(summary([task], "2026-01-05").next, task);
+        assert.equal(occurs(task, "2026-01-12"), weekly);
+        assert.equal(
+          new Date(task.date + "T" + task.time + ":00").getTime() -
+            now.getTime(),
+          300000,
+        );
+      }
+    }
+  }
+});
+test("Можно осознанно начать позже, а пропущенный в выборе день не добавляется", () => {
+  const now = new Date(2026, 0, 5, 14, 55);
+  const selected = shiftDay(now, 7);
+  const { base } = startChoice(selected, [1], false, true, now);
+  assert.equal(buildSchedule(base, [1], true).fields.date, "2026-01-12");
+  assert.equal(
+    startChoice(selected, [2, 5], false, false, now).canChoose,
+    false,
+  );
+  assert.equal(startChoice(selected, [1], true, false, now).canChoose, false);
+  const old = buildSchedule(selected, [1], true).fields;
+  const moved = buildSchedule(
+    startChoice(selected, [1], false, false, now).base,
+    [1],
+    true,
+    false,
+    null,
+  ).fields;
+  assert.equal(moved.date, "2026-01-05");
+  assert.equal(old.date, "2026-01-12");
+});

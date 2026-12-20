@@ -11,7 +11,7 @@ import { quickEntry, suggestedTime } from "./planner";
 
 export default function QuickAdd({
   date,
-  isToday,
+  currentDay,
   draft,
   setDraft,
   onOpen,
@@ -20,6 +20,13 @@ export default function QuickAdd({
   p,
   s,
 }) {
+  const [calendarDate, setCalendarDate] = useState(null);
+  const sameWeekday =
+    date !== currentDay &&
+    new Date(date + "T12:00:00").getDay() ===
+      new Date(currentDay + "T12:00:00").getDay();
+  const isToday = date === currentDay || (sameWeekday && calendarDate !== date);
+  const target = isToday ? currentDay : date;
   const [fallback, setFallback] = useState(() => suggestedTime(isToday));
   useEffect(() => setFallback(suggestedTime(isToday)), [date, isToday]);
   const entry = quickEntry(draft, fallback);
@@ -31,8 +38,8 @@ export default function QuickAdd({
     onAdd({
       ...entry,
       id: Date.now() + "-" + Math.random(),
-      date,
-      weekday: new Date(date + "T12:00:00").getDay(),
+      date: target,
+      weekday: new Date(target + "T12:00:00").getDay(),
       doneDates: [],
       repeat: "once",
       priority: "normal",
@@ -41,6 +48,7 @@ export default function QuickAdd({
       reminder: false,
       untilDone: false,
     });
+    setCalendarDate(null);
     Keyboard.dismiss();
   }
   return (
@@ -81,10 +89,27 @@ export default function QuickAdd({
           </Text>
         </TouchableOpacity>
       </View>
+      {!!draft.trim() && sameWeekday && (
+        <TouchableOpacity
+          onPress={() => setCalendarDate(isToday ? date : null)}
+          style={{ padding: 6 }}
+        >
+          <Text style={{ color: p.text, fontSize: 13 }}>
+            {isToday
+              ? "Выбрать " + date.split("-").reverse().join(".")
+              : "Выбрать сегодня"}
+          </Text>
+        </TouchableOpacity>
+      )}
       {!!draft.trim() && (
         <Text style={[s.meta, { fontSize: 12, marginLeft: 4 }]}>
           {entry
-            ? entry.time + " · Один раз · Без напоминания"
+            ? (isToday
+                ? "Сегодня"
+                : target.split("-").reverse().slice(0, 2).join(".")) +
+              ", " +
+              entry.time +
+              " · Без напоминания"
             : "Проверь время"}
         </Text>
       )}

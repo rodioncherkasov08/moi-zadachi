@@ -161,6 +161,7 @@ sleep 1
 adb shell input keyevent KEYCODE_BACK
 dump_ui
 tap_control 'Каждый день'
+tap_control 'Начать с даты календаря'
 for day in Ср Чт Сб Вс; do tap_control "День $day"; done
 tap_control 'Добавить подзадачу'
 sleep 1
@@ -199,3 +200,38 @@ if ! grep -q 'Пункт Book' window.xml; then
 fi
 assert_checked false
 echo "Custom weekdays, checklist completion and next week OK"
+
+# A new weekly task on today's weekday starts today even when browsing next week.
+adb shell am force-stop "$app"
+adb shell am start -W -n "$app/.MainActivity"
+sleep 5
+dump_ui
+tap_control 'Следующая неделя'
+tap_control 'Добавить задачу'
+focus_title
+adb shell input text 'SameDay'
+sleep 1
+adb shell input keyevent KEYCODE_BACK
+dump_ui
+tap_control 'Время задачи'
+adb shell input keyevent KEYCODE_MOVE_END KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL
+adb shell input text '1500'
+sleep 1
+adb shell input keyevent KEYCODE_BACK
+dump_ui
+tap_control 'Повторять каждую неделю'
+grep -q 'Сегодня, 15:00' window.xml
+adb exec-out screencap -p > richday-home-start-today.png
+tap_control 'Сохранить задачу'
+sleep 3
+adb shell am force-stop "$app"
+adb shell am start -W -n "$app/.MainActivity"
+sleep 5
+dump_ui
+cp window.xml today.xml
+adb shell input swipe "$((width/2))" "$((height*4/5))" "$((width/2))" "$((height/4))" 450
+dump_ui
+cat window.xml >> today.xml
+grep -q 'SameDay, 15:00 · Раз в неделю' today.xml
+adb exec-out screencap -p > richday-home-saved-today.png
+echo 'Weekly 15:00 task visible today after restart OK'

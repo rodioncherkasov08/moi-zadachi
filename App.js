@@ -4,6 +4,7 @@ import {
   formatTimeInput,
   quickEntry,
   selectedDays,
+  startChoice,
   buildSchedule,
   checklistFields,
   toggleCheck,
@@ -21,6 +22,7 @@ import LocalBackup from "./LocalBackup";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   SafeAreaView,
+  AppState,
   Image,
   View,
   Text,
@@ -89,6 +91,7 @@ export default function App() {
   const [title, setTitle] = useState(""),
     [time, setTime] = useState("09:00"),
     [days, setDays] = useState([]),
+    [keepCalendar, setKeepCalendar] = useState(false),
     [everyWeek, setEveryWeek] = useState(false),
     [interval, setIntervalMode] = useState(false),
     [items, setItems] = useState([]),
@@ -211,7 +214,34 @@ export default function App() {
     setMonth(d);
     setFilter("all");
   }
+  // Follow the local day across midnight and on resume, without losing
+  // a deliberately selected calendar day or changing a form being edited.
+  const [currentDay, setCurrentDay] = useState(today);
+  useEffect(() => {
+    function refresh() {
+      const now = new Date();
+      const next = key(now);
+      if (next === currentDay) return;
+      if (!modal && date === currentDay) choose(now);
+      setCurrentDay(next);
+    }
+    const listener = AppState.addEventListener("change", (state) => {
+      if (state === "active") refresh();
+    });
+    const now = new Date();
+    const midnight = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() + 1,
+    );
+    const timer = setTimeout(refresh, midnight.getTime() - now.getTime() + 100);
+    return () => {
+      listener.remove();
+      clearTimeout(timer);
+    };
+  }, [currentDay, date, modal]);
   const selected = new Date(date + "T12:00:00");
+  const choice = startChoice(selected, days, interval, keepCalendar);
   const week = Array.from({ length: 7 }, (_, i) =>
     shiftDay(selected, i - mondayIndex(selected)),
   );
@@ -353,7 +383,8 @@ export default function App() {
   }
   function newTask() {
     if (!loaded) return Alert.alert("Хранилище задач пока недоступно");
-    const fallback = suggestedTime(date === today());
+    const fallback = suggestedTime(selected.getDay() === new Date().getDay());
+    setKeepCalendar(false);
     const entry = quickEntry(draft, fallback);
     Keyboard.dismiss();
     setEdit(null);
@@ -372,6 +403,7 @@ export default function App() {
   }
   function editTask(t) {
     setEdit(t);
+    setKeepCalendar(true);
     setTitle(t.title);
     setTime(t.time);
     setDays(selectedDays(t));
@@ -404,12 +436,18 @@ export default function App() {
       return Alert.alert("Интервал", "Введите от 5 до 10080 минут.");
     if (!interval && !days.length)
       return Alert.alert("Выбери хотя бы один день недели");
-    const { start, fields } = buildSchedule(
+    const { base, fromToday } = startChoice(
       selected,
+      days,
+      interval,
+      keepCalendar,
+    );
+    const { start, fields } = buildSchedule(
+      base,
       days,
       everyWeek,
       interval,
-      edit,
+      fromToday && edit?.date > today() ? null : edit,
     );
     const t = {
       id: edit?.id || `${Date.now()}-${Math.random()}`,
@@ -760,13 +798,16 @@ export default function App() {
           <QuickAdd
             date={date}
             disabled={!loaded}
-            isToday={date === today()}
+            currentDay={currentDay}
             p={p}
             s={s}
             draft={draft}
             setDraft={setDraft}
             onOpen={newTask}
-            onAdd={addTask}
+            onAdd={(task) => {
+              if (task.date !== date) choose(new Date(task.date + "T12:00:00"));
+              addTask(task);
+            }}
           />
         )}
         {stats.total > 0 && (
@@ -925,6 +966,7 @@ export default function App() {
               />
               <Text style={s.field}>ВРЕМЯ (ЧЧ:ММ)</Text>
               <TextInput
+                accessibilityLabel="Время задачи"
                 value={time}
                 onChangeText={(v) => setTime(formatTimeInput(v))}
                 selectTextOnFocus
@@ -941,6 +983,9 @@ export default function App() {
                   interval,
                   setIntervalMode,
                   selected,
+                  choice,
+                  setKeepCalendar,
+                  time,
                   p,
                   s,
                 }}
